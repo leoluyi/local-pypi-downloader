@@ -1,5 +1,20 @@
-BANDERSNATCH_DIR := bandersnatch
+BANDERSNATCH_DIR := ./bandersnatch
+NGINX_DIR := ./nginx
 
-build-dependencies:
+build-dependencies: $(BANDERSNATCH_DIR)/allow_list.in
 	@echo "Building dependencies.txt..."
-	@cd $(BANDERSNATCH_DIR)
+	@cd $(BANDERSNATCH_DIR) \
+		&& pip-compile --no-annotate --output-file=dependencies.txt allow_list.in \
+		&& bash build_dependencies.sh
+
+download: $(BANDERSNATCH_DIR)/bandersnatch.conf $(BANDERSNATCH_DIR)/dependencies.txt
+	@echo "Downloading packages..."
+	@cd $(BANDERSNATCH_DIR) && ./download.sh
+
+nginx:
+	@echo "Starting nginx..."
+	@cd $(NGINX_DIR) && docker-compose up -d
+
+clean:
+	@echo "Cleaning up..."
+	rm -r $(BANDERSNATCH_DIR)/dependencies.txt
