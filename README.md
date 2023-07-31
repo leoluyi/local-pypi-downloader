@@ -1,1 +1,81 @@
-# local-pypi
+# Local PyPI - using bandersnatch and pip-tools
+
+## 0. Install tools
+
+```bash
+brew install pip-tools
+docker pull pypa/bandersnatch
+```
+
+## 1. Compile package dependencies
+
+1.	Create a text file called `allow_list.in` and list the packages you want to resolve the dependencies for. Each package should be listed on a separate line.
+2.	Open a terminal or command prompt, navigate to the directory containing `allow_list.in`, and run the following command:
+
+```bash
+pip-compile --no-annotate --output-file=dependencies.txt allow_list.in
+```
+
+This command will perform a dry run of the pip-compile command while specifying the allow_list.in file as input. 
+
+## 2. Mirror packages
+
+Create template config file:
+
+```bash
+rm bandersnatch.conf
+docker run -it -v ./:/data/ pypa/bandersnatch bandersnatch -c /data/bandersnatch.conf.example mirror
+```
+
+Then modify the data directory and update the package allowlist in the `bandersnatch.conf`:
+
+```bash
+sed -E -n '/^#/d; s/==.*//p' dependencies.txt | sort -iu
+
+>bandersnatch.conf \
+cat<<EOF
+$(sed -n -e '/\[plugins\]/,$!p' bandersnatch.conf.example | sed -E 's#^(directory = ).+#\1\/data\/pypi#g')
+[plugins]
+enabled =
+    project_requirements
+    exclude_platform
+    latest_release
+[blocklist]
+platforms =
+    windows
+    macos
+    freebsd
+    py2.4
+    py2.5
+    py2.6
+    py2.7
+    py3.1
+    py3.2
+    py3.3
+    py3.4
+    py3.5
+[latest_release]
+keep = 3
+[allowlist]
+requirements_path = /data
+requirements =
+    dependencies*.txt
+EOF
+```
+
+Download packages:
+
+```bash
+docker run -it \
+  -v ./bandersnatch.conf:/data/bandersnatch.conf:ro \
+  -v ./dependencies.txt:/data/dependencies.txt:ro \
+  -v ./pypi:/data/pypi/ \
+  pypa/bandersnatch bandersnatch -c /data/bandersnatch.conf mirror
+```
+
+## References
+
+- https://github.com/jazzband/pip-tools
+- https://bandersnatch.readthedocs.io/en/latest/filtering_configuration.html#allowlist-blocklist-filtering-settings
+- https://github.com/benjaminsingleton/bandersnatch-docker
+
