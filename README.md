@@ -78,4 +78,3 @@ docker run -it \
 - https://github.com/jazzband/pip-tools
 - https://bandersnatch.readthedocs.io/en/latest/filtering_configuration.html#allowlist-blocklist-filtering-settings
 - https://github.com/benjaminsingleton/bandersnatch-docker
-
