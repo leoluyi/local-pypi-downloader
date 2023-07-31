@@ -1,0 +1,10 @@
+# docker-compose of nginx with volume mount of config file
+version: "3"
+services:
+  nginx:
+    image: nginx
+    ports:
+      - "8081:80"
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./pypi/web:/data/web:ro
