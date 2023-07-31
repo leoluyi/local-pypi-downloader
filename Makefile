@@ -11,10 +11,12 @@ download: $(BANDERSNATCH_DIR)/bandersnatch.conf $(BANDERSNATCH_DIR)/dependencies
 	@echo "Downloading packages..."
 	@cd $(BANDERSNATCH_DIR) && ./download.sh
 
+.PHONY: nginx
 nginx:
 	@echo "Starting nginx..."
 	@cd $(NGINX_DIR) && docker-compose up -d
 
+.PHONY: clean
 clean:
 	@echo "Cleaning up..."
 	rm -r $(BANDERSNATCH_DIR)/dependencies.txt
