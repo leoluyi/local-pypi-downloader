@@ -5,7 +5,6 @@ pytz
 
 # datahub.
 acryl-datahub
-cx-Oracle
 
 # dbt.
 dbt-core
@@ -17,3 +16,8 @@ meltano
 tap-oracle
 extended-tap-oracle
 pipelinewise-target-s3-csv
+
+# Oracle.
+sqlalchemy
+cx-Oracle
+oracledb
