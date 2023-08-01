@@ -1,1 +1,19 @@
+# core
+pip
 click
+pytz
+
+# datahub.
+acryl-datahub
+cx-Oracle
+
+# dbt.
+dbt-core
+dbt-sqlserver
+dbt-oracle
+
+# maltano.
+meltano
+tap-oracle
+extended-tap-oracle
+pipelinewise-target-s3-csv
