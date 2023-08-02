@@ -4,6 +4,20 @@ verify_ssl = true
 name = "pypi"
 
 [packages]
+pip = "*"
+click = "*"
+pytz = "*"
+acryl-datahub = "*"
+dbt-core = "*"
+dbt-sqlserver = "*"
+dbt-oracle = "*"
+meltano = "*"
+tap-oracle = "*"
+extended-tap-oracle = "*"
+pipelinewise-target-s3-csv = "*"
+sqlalchemy = "*"
+cx-oracle = "*"
+oracledb = "*"
 
 [dev-packages]
 
