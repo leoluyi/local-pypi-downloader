@@ -1,5 +1,5 @@
 docker run -it \
   -v ./bandersnatch.conf:/data/bandersnatch.conf:ro \
   -v ./dependencies.txt:/data/dependencies.txt:ro \
-  -v "$(dirname "$(pwd)")"/data/pypi:/data/pypi/ \
+  -v "$(dirname "$(pwd)")"/nginx/data/pypi:/data/pypi/ \
   pypa/bandersnatch bandersnatch -c /data/bandersnatch.conf mirror
