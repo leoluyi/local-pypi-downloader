@@ -24,7 +24,7 @@ platforms =
     py3.4
     py3.5
 [latest_release]
-keep = 3
+keep = 5
 [allowlist]
 requirements_path = /data
 requirements =
