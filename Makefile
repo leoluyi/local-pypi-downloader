@@ -10,7 +10,7 @@ build-dependencies: $(BANDERSNATCH_DIR)/allow_list.in
 build-dependencies-pipenv: $(BANDERSNATCH_DIR)/allow_list.in
 	@echo "Building dependencies.txt..."
 	@cd $(BANDERSNATCH_DIR) \
-		&& pipenv run pip install -r allow_list.in
+		&& sed '/^\s*$/d; /^\s*#/d' allow_list.in | xargs -n1 pipenv install --skip-lock
 		&& pipenv run pip freeze > dependencies.txt
 
 download: $(BANDERSNATCH_DIR)/bandersnatch.conf $(BANDERSNATCH_DIR)/dependencies.txt

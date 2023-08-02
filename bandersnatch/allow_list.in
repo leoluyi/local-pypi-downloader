@@ -2,6 +2,9 @@
 pip
 click
 pytz
+pipenv
+poetry
+pip-tools
 
 # datahub.
 acryl-datahub
