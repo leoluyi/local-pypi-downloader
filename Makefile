@@ -4,8 +4,14 @@ NGINX_DIR := ./nginx
 build-dependencies: $(BANDERSNATCH_DIR)/allow_list.in
 	@echo "Building dependencies.txt..."
 	@cd $(BANDERSNATCH_DIR) \
-		&& pip-compile --verbose --no-annotate --resolver=legacy --output-file=dependencies.txt allow_list.in \
+		&& pip-compile --verbose --no-annotate --resolver backtracking --output-file=dependencies.txt allow_list.in \
 		&& bash build_dependencies.sh
+
+build-dependencies-pipenv: $(BANDERSNATCH_DIR)/allow_list.in
+	@echo "Building dependencies.txt..."
+	@cd $(BANDERSNATCH_DIR) \
+		&& pipenv run pip install -r allow_list.in
+		&& pipenv run pip freeze > dependencies.txt
 
 download: $(BANDERSNATCH_DIR)/bandersnatch.conf $(BANDERSNATCH_DIR)/dependencies.txt
 	@echo "Downloading packages..."
