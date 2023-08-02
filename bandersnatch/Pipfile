@@ -18,6 +18,9 @@ pipelinewise-target-s3-csv = "*"
 sqlalchemy = "*"
 cx-oracle = "*"
 oracledb = "*"
+pipenv = "*"
+poetry = "*"
+pip-tools = "*"
 
 [dev-packages]
 
