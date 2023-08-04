@@ -14,7 +14,7 @@ build-dependencies-pipenv: $(BANDERSNATCH_DIR)/allow_list.in
 		&& pipenv run pip freeze > dependencies.txt \
 		&& bash build_bandersnatch_conf.sh
 
-download: $(BANDERSNATCH_DIR)/bandersnatch.conf $(BANDERSNATCH_DIR)/dependencies.txt
+download: $(BANDERSNATCH_DIR)/bandersnatch.conf $(BANDERSNATCH_DIR)/dependencies*.txt
 	@echo "Downloading packages..."
 	@cd $(BANDERSNATCH_DIR) && ./download.sh
 
