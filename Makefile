@@ -21,7 +21,15 @@ download: $(BANDERSNATCH_DIR)/bandersnatch.conf $(BANDERSNATCH_DIR)/dependencies
 .PHONY: nginx
 nginx:
 	@echo "Starting nginx..."
-	@cd $(NGINX_DIR) && docker-compose up -d
+	@cd $(NGINX_DIR) \
+		&& chmod o+rX -R $(NGINX_DIR)/data/ \
+		&& docker-compose up -d
+
+.PHONY: nginx-stop
+nginx-stop:
+	@echo "Starting nginx..."
+	@cd $(NGINX_DIR) \
+		&& docker-compose down
 
 .PHONY: clean
 clean:
