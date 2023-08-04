@@ -16,13 +16,16 @@ build-dependencies-pipenv: $(BANDERSNATCH_DIR)/allow_list.in
 
 download: $(BANDERSNATCH_DIR)/bandersnatch.conf $(BANDERSNATCH_DIR)/dependencies*.txt
 	@echo "Downloading packages..."
-	@cd $(BANDERSNATCH_DIR) && ./download.sh
+	@cd $(BANDERSNATCH_DIR) \
+		&& rm -f ./data/pypi/todo \
+		&& rm -f ./data/pypi/.lock \
+		&& ./download.sh
 
 .PHONY: nginx
 nginx:
 	@echo "Starting nginx..."
 	@cd $(NGINX_DIR) \
-		&& chmod o+rX -R $(NGINX_DIR)/data/ \
+		&& chmod o+rX -R ./data/ \
 		&& docker-compose up -d
 
 .PHONY: nginx-stop
