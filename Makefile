@@ -16,8 +16,9 @@ build-dependencies-pipenv: $(BANDERSNATCH_DIR)/allow_list.in
 
 download: $(BANDERSNATCH_DIR)/bandersnatch.conf $(BANDERSNATCH_DIR)/dependencies.txt
 	@echo "Downloading packages..."
-	cd $(NGINX_DIR) \
-		&& rm -f ./data/pypi/todo; rm -f ./data/pypi/.lock \
+	@cd $(NGINX_DIR) \
+		&& rm -f ./data/pypi/todo; rm -f ./data/pypi/.lock
+	@cd $(BANDERSNATCH_DIR) \
 		&& ./download.sh
 
 .PHONY: nginx
