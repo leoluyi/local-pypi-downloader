@@ -5,12 +5,13 @@
 ```bash
 brew install pip-tools
 docker pull pypa/bandersnatch
+docker pull nginx
 ```
 
 ## 1. Compile package dependencies
 
-1.	Create a text file called `allow_list.in` and list the packages you want to resolve the dependencies for. Each package should be listed on a separate line.
-2.	Open a terminal or command prompt, navigate to the directory containing `allow_list.in`, and run the following command:
+1. Create a text file called `allow_list.in` and list the packages you want to resolve the dependencies for. Each package should be listed on a separate line.
+2. Open a terminal or command prompt, navigate to the directory containing `allow_list.in`, and run the following command:
 
 ```bash
 pip-compile --no-annotate --output-file=dependencies.txt allow_list.in
