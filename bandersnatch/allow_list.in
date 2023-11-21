@@ -3,7 +3,6 @@ pip
 click
 pytz
 pipenv
-poetry
 pip-tools
 
 # datahub.
@@ -13,12 +12,6 @@ acryl-datahub
 dbt-core
 dbt-sqlserver
 dbt-oracle
-
-# maltano.
-meltano
-tap-oracle
-extended-tap-oracle
-pipelinewise-target-s3-csv
 
 # Oracle.
 sqlalchemy
