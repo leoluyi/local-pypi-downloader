@@ -1,19 +1,22 @@
 BANDERSNATCH_DIR := ./bandersnatch
 NGINX_DIR := ./nginx
 
-build-dependencies: $(BANDERSNATCH_DIR)/allow_list.in
-	@echo "Building dependencies.txt..."
+.PHONY: build-dependencies
+build-dependencies: clean $(BANDERSNATCH_DIR)/allow_list.in
+	@echo "(pip-tools) Building dependencies.txt..."
 	@cd $(BANDERSNATCH_DIR) \
 		&& pip-compile --verbose --no-annotate --resolver backtracking --output-file=dependencies.txt allow_list.in \
 		&& bash build_bandersnatch_conf.sh
 
-build-dependencies-pipenv: $(BANDERSNATCH_DIR)/allow_list.in
-	@echo "Building dependencies.txt..."
+.PHONY: build-dependencies-pipenv
+build-dependencies-pipenv: clean $(BANDERSNATCH_DIR)/allow_list.in
+	@echo "(pipenv) Building dependencies.txt..."
 	@cd $(BANDERSNATCH_DIR) \
 		&& sed '/^\s*$$/d; /^\s*\#/d' allow_list.in | xargs -n1 pipenv install --skip-lock \
 		&& pipenv run pip freeze > dependencies.txt \
 		&& bash build_bandersnatch_conf.sh
 
+.PHONY: download
 download: $(BANDERSNATCH_DIR)/bandersnatch.conf $(BANDERSNATCH_DIR)/dependencies.txt $(BANDERSNATCH_DIR)/dependencies-base.txt
 	@echo "Downloading packages..."
 	@cd $(NGINX_DIR) \
