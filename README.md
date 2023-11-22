@@ -1,11 +1,33 @@
 # Local PyPI - using bandersnatch and pip-tools
 
-## 0. Install tools
+## 0. Getting Started
+
+Install dependencies:
 
 ```bash
 brew install pip-tools
 docker pull pypa/bandersnatch
 docker pull nginx
+```
+
+Edit the allowlist.in file to include the packages you want to mirror. Each package should be listed on a separate line.
+
+```bash
+vim allowlist.in
+...
+```
+
+Run the following command to download packages:
+
+```bash
+make build-dependencies
+make download
+```
+
+If you want to clean downloaded packages, run the following command:
+
+```bash
+make clean-packages
 ```
 
 ## 1. Compile package dependencies
