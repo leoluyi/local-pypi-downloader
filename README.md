@@ -5,7 +5,13 @@
 Install dependencies:
 
 ```bash
+# MacOS
 brew install pip-tools
+# Linux
+python3 -m pip install --user pipx
+python3 -m pipx ensurepath
+pipx install pip-tools
+
 docker pull pypa/bandersnatch
 docker pull nginx
 ```
@@ -13,7 +19,7 @@ docker pull nginx
 Edit the allowlist.in file to include the packages you want to mirror. Each package should be listed on a separate line.
 
 ```bash
-vim allowlist.in
+vim ./bandersnatch/allowlist.in
 ...
 ```
 
