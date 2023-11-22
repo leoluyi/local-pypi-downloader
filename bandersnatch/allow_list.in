@@ -6,7 +6,7 @@ pipenv
 pip-tools
 
 # datahub.
-acryl-datahub
+acryl-datahub[teradata]
 
 # dbt.
 dbt-core

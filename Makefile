@@ -47,4 +47,5 @@ nginx-stop:
 .PHONY: clean
 clean:
 	@echo "Cleaning up..."
-	rm -r $(BANDERSNATCH_DIR)/dependencies.txt
+	rm -rf $(BANDERSNATCH_DIR)/dependencies.txt \
+		&& rm -f ./data/pypi/todo; rm -f ./data/pypi/.lock
