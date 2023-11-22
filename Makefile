@@ -2,14 +2,14 @@ BANDERSNATCH_DIR := ./bandersnatch
 NGINX_DIR := ./nginx
 
 .PHONY: build-dependencies
-build-dependencies: clean $(BANDERSNATCH_DIR)/allow_list.in
+build-dependencies: clean-dependencies $(BANDERSNATCH_DIR)/allow_list.in
 	@echo "(pip-tools) Building dependencies.txt..."
 	@cd $(BANDERSNATCH_DIR) \
 		&& pip-compile --verbose --no-annotate --resolver backtracking --output-file=dependencies.txt allow_list.in \
 		&& bash build_bandersnatch_conf.sh
 
 .PHONY: build-dependencies-pipenv
-build-dependencies-pipenv: clean $(BANDERSNATCH_DIR)/allow_list.in
+build-dependencies-pipenv: clean-dependencies $(BANDERSNATCH_DIR)/allow_list.in
 	@echo "(pipenv) Building dependencies.txt..."
 	@cd $(BANDERSNATCH_DIR) \
 		&& sed '/^\s*$$/d; /^\s*\#/d' allow_list.in | xargs -n1 pipenv install --skip-lock \
@@ -44,8 +44,16 @@ nginx-stop:
 	@cd $(NGINX_DIR) \
 		&& docker-compose down
 
-.PHONY: clean
-clean:
+.PHONY: clean-dependencies
+clean-dependencies:
 	@echo "Cleaning up..."
 	rm -rf $(BANDERSNATCH_DIR)/dependencies.txt \
 		&& rm -f ./data/pypi/todo; rm -f ./data/pypi/.lock
+
+.PHONY: clean-packages
+clean-packages:
+	@echo "Cleaning up..."
+	find $(NGINX_DIR)/data/ -mindepth 1 -not -name ".keep" -delete
+
+.PHONY: clean-all
+clean-all: clean-dependencies clean-packages
