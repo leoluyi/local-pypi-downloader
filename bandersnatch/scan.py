@@ -2,8 +2,8 @@
 """Scan requirements files against osv.dev before mirroring.
 
 Exit 1: malicious package (MAL-*) found. Exit 2: scan error (fail closed).
-Vulnerabilities are only counted. Writes a CycloneDX SBOM (with licenses from PyPI)
-and the markdown report header (scan info + malicious packages);
+Vulnerabilities are reported, not blocked. Writes a CycloneDX SBOM (with licenses from PyPI)
+and the markdown report header (scan info, malicious packages, osv.dev vulnerabilities);
 `make report` appends Trivy's CVE and license sections (report.py).
 
 Decides what bandersnatch mirrors: per project, the pinned version plus the newest `[latest_release] keep`
@@ -11,7 +11,7 @@ releases (chosen as the exclude_platform and latest_release plugins would), writ
 mirror-requirements.txt, which bandersnatch.conf mirrors through project_requirements_pinned.
 Exactly those releases are scanned.
 
-Usage: python3 scan.py [--list-only] dependencies.txt dependencies-base.txt
+Usage: python3 scan.py [--list-only] dependencies.txt dependencies-base.txt mirror_only.in
   --list-only  write mirror-requirements.txt and exit, without scanning (make download SKIP_SCAN=1)
 """
 
@@ -28,6 +28,8 @@ from concurrent.futures import ThreadPoolExecutor
 from packaging.specifiers import SpecifierSet
 from packaging.tags import INTERPRETER_SHORT_NAMES
 from packaging.version import InvalidVersion, Version
+
+from report import cell
 
 OSV_API = "https://api.osv.dev/v1/querybatch"
 VULN_URL = "https://api.osv.dev/v1/vulns/{}"
@@ -244,8 +246,31 @@ def cyclonedx(reqs, licenses):
     }
 
 
-def report_header(paths, reqs, malicious, advisories):
-    """Markdown report header: scan info, then each malicious package with its advisory text."""
+def fixed_versions(adv, name):
+    """Versions that fix the advisory for the named project, from its osv `affected` ranges."""
+    return [e["fixed"] for a in adv.get("affected", [])
+            if re.sub(r"[-_.]+", "-", a.get("package", {}).get("name", "")).lower() == name
+            for rng in a.get("ranges", []) for e in rng.get("events", []) if "fixed" in e]
+
+
+def render_osv_vulns(vulns, advisories):
+    """osv.dev vulnerability table; Trivy's database can lag osv.dev, so these are listed on their own."""
+    lines = ["## Vulnerabilities (osv.dev)", "", f"Total: {len(vulns)} advisories in {len({r for r, _ in vulns})} releases", ""]
+    if not vulns:
+        return lines + ["None found.", ""]
+    lines += ["| Release | ID | Aliases | Severity | Fixed | Summary |", "|---|---|---|---|---|---|"]
+    for req, vid in sorted(vulns):
+        adv = advisories[vid]
+        lines.append(
+            f"| `{req}` | [{vid}](https://osv.dev/vulnerability/{vid}) | {cell(', '.join(adv.get('aliases', [])))} "
+            f"| {cell(adv.get('database_specific', {}).get('severity'))} | {cell(', '.join(fixed_versions(adv, req.split('==')[0])))} "
+            f"| {cell(adv.get('summary'))} |"
+        )
+    return lines + [""]
+
+
+def report_header(paths, reqs, malicious, advisories, vulns=()):
+    """Markdown report header: scan info, each malicious package with its advisory text, then osv.dev vulnerabilities."""
     scanned = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
     lines = [
         "# Vulnerability Report",
@@ -274,7 +299,7 @@ def report_header(paths, reqs, malicious, advisories):
             FENCE,
             "",
         ]
-    return "\n".join(lines) + "\n"
+    return "\n".join(lines + render_osv_vulns(vulns, advisories)) + "\n"
 
 
 def print_table(title, rows, file=sys.stdout):
@@ -322,13 +347,15 @@ def main(paths, list_only=False):
         vulns += v
         malicious += m
 
-    advisories = {vid: http_json(VULN_URL.format(vid)) for _, vid in malicious}
+    ids = sorted({vid for _, vid in vulns + malicious})
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        advisories = dict(zip(ids, pool.map(lambda vid: http_json(VULN_URL.format(vid)), ids)))
     with open(REPORT_PATH, "w") as f:
-        f.write(report_header(paths, reqs, malicious, advisories))
+        f.write(report_header(paths, reqs, malicious, advisories, vulns))
 
     if vulns:
         pkgs = len({req for req, _ in vulns})
-        print(f"Vulnerabilities: {len(vulns)} advisories in {pkgs} releases (details: make report).")
+        print(f"Vulnerabilities: {len(vulns)} advisories in {pkgs} releases (listed in {REPORT_PATH}).")
     if malicious:
         print_table("MALICIOUS PACKAGES FOUND - download aborted:", malicious, file=sys.stderr)
         return 1

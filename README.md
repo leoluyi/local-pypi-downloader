@@ -76,29 +76,38 @@ acryl-datahub[teradata]
 
 `bandersnatch/dependencies-base.txt` 是固定會一起下載的基本工具（pip、setuptools、wheel、pytz），一般不用改。
 
+`bandersnatch/mirror_only.in` 放「只收進鏡像站、不解相依」的套件，一行一個 `name`（下載最新版）或 `name==version`。
+用在目標 Python 沒有 wheel、只有原始碼（sdist）的套件：步驟 2 只接受 wheel，這種套件放在 `allow_list.in` 會解不出來。
+放在這裡的套件一樣會被掃描、寫進 `mirror-requirements.txt`、列進 wheel 報告，但它們的相依不會被解析或檢查；使用者需要的相依請另外寫進 `allow_list.in`。
+
 ### 2. 解出完整相依清單
 
 ```bash
 make build-dependencies PYTHON_VERSION=3.12
 ```
 
-這一步會用 `uv pip compile --universal --python-version` 解出所有相依套件與版本，寫到 `bandersnatch/dependencies.txt`，並重新產生 `bandersnatch/bandersnatch.conf`。
+這一步會用 `uv pip compile --universal --python-version --only-binary :all:` 解出所有相依套件與版本，寫到 `bandersnatch/dependencies.txt`，並重新產生 `bandersnatch/bandersnatch.conf`。
 
 **`PYTHON_VERSION` 必填，沒有預設值。**
 填鏡像站使用者會用到的「最低」Python 版本，這個值請向需求方確認，不要自己猜。
 例如使用者環境有 Python 3.11 和 3.12，就填 `3.11`；解出來的清單適用 3.11 以及更新的版本。
 沒填時指令會直接報錯並停止，原本的 `dependencies.txt` 不會被刪掉。
 
-這個版本跟執行指令的機器裝了哪一版 Python 無關，機器上也不用裝這個版本；只有遇到必須從原始碼建置的套件時，uv 才會用機器上現有的 Python 來建置。
+這個版本跟執行指令的機器裝了哪一版 Python 無關，機器上也不用裝這個版本。
+
+`--only-binary :all:` 表示只用 wheel 解，不會執行任何套件的建置程式碼（setup.py）。
+代價是 resolver 為了找到有 wheel 的版本，可能悄悄退版或選到 pre-release（例如 `0.27.0rc1`），所以下面的版本檢查一定要做。
+某個套件在 `PYTHON_VERSION` 完全沒有 wheel 時會解不出來，把它從 `allow_list.in` 移到 `mirror_only.in`。
+`--universal` 只要求「某個平台」有 wheel，不保證使用者的平台有；步驟 4 的 wheel 報告會列出這種情況。
 加上 `--universal` 之後，解出來的清單適用所有作業系統（例如只有 Linux 需要的套件會標上 `; sys_platform == 'linux'`）。
 所以同一份 `allow_list.in` 加上同一個 `PYTHON_VERSION`，不論在 macOS 或 Linux、在誰的機器上解，結果都一樣。
 
 填錯的後果是 resolver 不會報錯，而是悄悄選到很舊的套件版本：
 
 - 填得比實際更舊：新版套件常常已經不支援舊 Python，resolver 只好退回還支援的舊版。
-- 填得比實際更新：太新的 Python 可能還沒有現成的 wheel，resolver 可能退回舊版，或改成從原始碼建置。
+- 填得比實際更新：太新的 Python 可能還沒有現成的 wheel，resolver 只好退回有 wheel 的舊版或 pre-release。
 
-所以解完請打開 `bandersnatch/dependencies.txt`，確認 `allow_list.in` 裡列的主要套件，版本跟 PyPI 上的最新版差距合理。
+所以解完請打開 `bandersnatch/dependencies.txt`，確認 `allow_list.in` 裡列的主要套件，版本跟 PyPI 上的最新版差距合理，也沒有鎖到 pre-release（版本號帶 `rc`、`b`、`a`、`dev`）。
 解不出來（版本衝突）時，調整 `allow_list.in` 的版本限制後重跑。
 
 ### 3. 先看掃描報告（建議）
@@ -109,7 +118,7 @@ make report
 
 這一步不會下載套件，只會產生兩個檔案：
 
-- `bandersnatch/vuln-report.md`：報告，包含惡意套件、每個 CVE 與嚴重度，以及每個套件的授權與風險類別
+- `bandersnatch/vuln-report.md`：報告，包含惡意套件、osv.dev 與 Trivy 查到的漏洞，以及每個套件的授權與風險類別
 - `bandersnatch/sbom.cdx.json`：CycloneDX 格式的 SBOM，列出所有會下載的套件版本與授權
 
 ### 4. 下載
@@ -167,6 +176,7 @@ make nginx-stop
 每個套件會下載兩組版本：
 
 - `dependencies.txt` 鎖定的版本（`==` 後面那版），保證照清單安裝一定裝得到
+- `mirror_only.in` 裡的套件：寫 `==` 的就是那一版，沒寫的是最新版；不保證相依齊全
 - PyPI 上最新的 `keep` 版，`keep` 設在 `bandersnatch/build_bandersnatch_conf.sh` 的 `[latest_release]`（目前是 1）
 
 Windows、macOS、FreeBSD 與 Python 3.6 以前的檔案不下載（`[blocklist] platforms`）；sdist（原始碼套件）一定會下載。
@@ -175,7 +185,7 @@ Windows、macOS、FreeBSD 與 Python 3.6 以前的檔案不下載（`[blocklist]
 ## 安全掃描細節
 
 - 惡意套件來自 [osv.dev](https://osv.dev) 的 `MAL-*` 公告；發現任何一個，或掃描本身出錯，都會停止下載。
-- 已知漏洞只計數、寫進報告，不會擋下載。CVE 與授權分類由 Trivy 讀 SBOM 產生（預設在 Docker 裡跑；本機有 Trivy 可以用 `make report TRIVY=trivy`）。
+- 已知漏洞寫進報告，不會擋下載。報告有兩張漏洞表：osv.dev 查到的（含修正版本與別名），以及 Trivy 查到的；Trivy 的資料庫可能比 osv.dev 晚收錄，所以兩張都要看。CVE 嚴重度與授權分類由 Trivy 讀 SBOM 產生（預設在 Docker 裡跑；本機有 Trivy 可以用 `make report TRIVY=trivy`）。
 - 授權資訊取自 PyPI 的套件 metadata。
 - 發現惡意套件時 `make report` 一樣會寫出報告，但結束狀態是失敗。
 - 掃描透過 `uv` 取得 `packaging` 套件；不想用 uv，可以在已安裝 `packaging` 的 Python 下執行 `make scan PYTHON=python3`。

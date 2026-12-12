@@ -141,6 +141,14 @@ class ReportHeaderTest(unittest.TestCase):
         self.assertIn("### `b==2` - [MAL-1](https://osv.dev/vulnerability/MAL-1)", text)
         self.assertIn("steals tokens", text)
 
+    def test_lists_osv_vulnerabilities_with_fixed_version(self):
+        adv = {"PYSEC-1": {"aliases": ["CVE-1"], "summary": "bad | parse", "affected": [
+            {"package": {"name": "Other"}, "ranges": [{"events": [{"fixed": "9"}]}]},
+            {"package": {"name": "My_Pkg"}, "ranges": [{"events": [{"introduced": "0"}, {"fixed": "1.1"}]}]}]}}
+        text = report_header(["deps.txt"], ["my-pkg==1.0"], [], adv, [("my-pkg==1.0", "PYSEC-1")])
+        self.assertIn("## Vulnerabilities (osv.dev)\n\nTotal: 1 advisories in 1 releases", text)
+        self.assertIn("| `my-pkg==1.0` | [PYSEC-1](https://osv.dev/vulnerability/PYSEC-1) | CVE-1 | - | 1.1 | bad \\| parse |", text)
+
     def test_without_malicious(self):
         self.assertIn("None found.", report_header(["deps.txt"], ["a==1"], [], {}))
 

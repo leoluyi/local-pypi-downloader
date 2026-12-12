@@ -5,7 +5,7 @@ Users on that Python can still install them only by building the sdist (needs a 
 Each requirement line is checked with `uv pip compile --no-deps --only-binary :all:`, so environment
 markers are honored. Report only: writes wheel-report.md and exits 0; download is not blocked.
 
-Usage: python3 check_wheels.py PLATFORM "3.11 3.12" dependencies.txt dependencies-base.txt
+Usage: python3 check_wheels.py PLATFORM "3.11 3.12" dependencies.txt dependencies-base.txt mirror_only.in
   PLATFORM is a uv --python-platform value, e.g. x86_64-manylinux_2_28
 """
 

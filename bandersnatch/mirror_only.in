@@ -1,0 +1,4 @@
+# Packages mirrored as is, without dependency resolution: one `name` (latest release) or `name==version` per line.
+# For packages that ship no wheel for the target Python, so build-dependencies (wheels only) cannot resolve them.
+# Their dependencies are not resolved or checked: add any the users need to allow_list.in.
+# They are still scanned, listed in mirror-requirements.txt and checked by check-wheels.

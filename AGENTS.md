@@ -12,13 +12,15 @@ Work from the repo root; every step below names its command and its done conditi
 2. **Resolve.** `make build-dependencies PYTHON_VERSION=<lowest Python the mirror's users run>`; get that version from the operator, it is required and has no default.
    It resolves with `uv pip compile --universal --python-version`, so the result is the same on any machine and covers every platform.
    Done when it exits 0, `bandersnatch/dependencies.txt` is rewritten, and every allowlisted package resolved to a recent version: compare each one with its latest on PyPI and report any that fell years behind, because a wrong `PYTHON_VERSION` makes the resolver silently pick ancient releases.
-   On a version conflict, report the conflicting packages to the operator; loosen a constraint only one the requester confirms.
+   It resolves wheels only (`--only-binary :all:`), so a package may silently land on an old release or a pre-release (`rc`, `b`, `a`, `dev`): report every allowlisted package that did.
+On a version conflict, report the conflicting packages to the operator; loosen a constraint only one the requester confirms.
+A package with no wheel at all for `PYTHON_VERSION` fails resolution: move its line from `allow_list.in` to `bandersnatch/mirror_only.in` (mirrored and scanned, dependencies not resolved) and record it for the requester.
 3. **Scan.** `make report`, then branch on its result (make turns every recipe failure into exit 2, so read the output):
    - exit 0: go to step 4.
    - non-zero and stderr contains `MALICIOUS PACKAGES FOUND`: a malicious package (`MAL-*`). Stop and escalate with `bandersnatch/vuln-report.md`.
    - any other non-zero: scan error. Rerun once; if it fails again, escalate with the error output.
    Also collect every `warning: ... has no mirrorable files` line for the delivery notes.
-4. **Triage.** In `bandersnatch/vuln-report.md`, take every CRITICAL and HIGH row of the Vulnerabilities table (its Fixed column holds the fixed version) and every `forbidden` or `restricted` row of the Licenses table.
+4. **Triage.** In `bandersnatch/vuln-report.md`, take every CRITICAL and HIGH row of the Vulnerabilities (Trivy) table (its Fixed column holds the fixed version), every row of the Vulnerabilities (osv.dev) table whose ID and Aliases appear nowhere in the Trivy table (Trivy's database lags osv.dev; a blank Severity counts as HIGH), and every `forbidden` or `restricted` row of the Licenses table.
    Apply the triage table to every row, then rerun steps 2 and 3.
    Done when every row is either fixed or recorded for the requester; after three rounds, record what is left and move on.
 5. **Download.** `make download PYTHONS="<users' Python versions>" PLATFORM=<users' uv platform> > download.log 2>&1`, in the background: a large allowlist means tens of GB and hours.
@@ -43,7 +45,7 @@ Every `allow_list.in` change is a version floor; each package the requester list
 ## Guardrails
 
 - The scan runs on every download: use plain `make download`, never `SKIP_SCAN=1`, unless the requester waives the gate in writing.
-- Change only `bandersnatch/allow_list.in`; the scan, its config and the Makefile stay as delivered, even when a step fails.
+- Change only `bandersnatch/allow_list.in` and `bandersnatch/mirror_only.in`; the scan, its config and the Makefile stay as delivered, even when a step fails.
 - Deleting mirror files (`make prune CONFIRM=1`, `make clean-packages`) is the operator's call; propose it, never run it.
 
 ## Escalate
@@ -56,8 +58,8 @@ Stop and hand the operator a short summary when: the scan finds a malicious pack
 # Delivery notes
 - Date, resolving machine (OS, arch, Python version):
 - Scan: releases scanned / malicious found (from the vuln-report.md header):
-- allow_list.in changes (diff) and the finding behind each:
-- Open items for the requester (unfixed CRITICAL/HIGH, forbidden/restricted licenses, "no mirrorable files" warnings, every row of wheel-report.md):
+- allow_list.in and mirror_only.in changes (diff) and the finding behind each:
+- Open items for the requester (unfixed CRITICAL/HIGH, forbidden/restricted licenses, every mirror_only.in package (dependencies not resolved), pre-release or years-old pins, "no mirrorable files" warnings, every row of wheel-report.md):
 - pip download check: command and result:
 ```
 

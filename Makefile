@@ -3,6 +3,9 @@ NGINX_DIR := ./nginx
 # Pinned to the bandersnatch version scan.py's release selection is ported from; see docs/maintaining.md before changing it
 export BANDERSNATCH_IMAGE := pypa/bandersnatch:8.3.0
 # Docker Compose v2 plugin when present, else the old standalone binary
+# Requirement files the scan, wheel check and mirror cover: resolved pins, base tools, mirror-only packages
+REQS := dependencies.txt dependencies-base.txt mirror_only.in
+REQ_PATHS := $(addprefix $(BANDERSNATCH_DIR)/,$(REQS))
 COMPOSE = $(shell docker compose version >/dev/null 2>&1 && echo "docker compose" || echo docker-compose)
 
 # Check the tools and network access README section 0 lists
@@ -19,6 +22,7 @@ check-env:
 	done; \
 	if [ $$ok = 1 ]; then echo "Environment OK"; else exit 1; fi
 
+# Wheels only: no package's build code runs while resolving; packages that ship only an sdist go in mirror_only.in.
 # PYTHON_VERSION is required: the lowest Python this allowlist targets, e.g. make build-dependencies PYTHON_VERSION=3.12.
 # Checked at parse time so clean-dependencies does not delete dependencies.txt first.
 ifneq ($(filter build-dependencies,$(MAKECMDGOALS)),)
@@ -30,24 +34,24 @@ endif
 build-dependencies: clean-dependencies $(BANDERSNATCH_DIR)/allow_list.in
 	@echo "(uv) Building dependencies.txt for Python >= $(PYTHON_VERSION)..."
 	@cd $(BANDERSNATCH_DIR) \
-		&& uv pip compile --universal --python-version $(PYTHON_VERSION) --no-annotate --output-file=dependencies.txt allow_list.in \
+		&& uv pip compile --universal --python-version $(PYTHON_VERSION) --only-binary :all: --no-annotate --output-file=dependencies.txt allow_list.in \
 		&& bash build_bandersnatch_conf.sh
 
 # scan.py needs `packaging` for PEP 440 ordering; override with e.g. make scan PYTHON=python3
 PYTHON ?= uv run --quiet --no-project --with packaging python3
 .PHONY: scan
-scan: $(BANDERSNATCH_DIR)/dependencies.txt $(BANDERSNATCH_DIR)/dependencies-base.txt
+scan: $(REQ_PATHS)
 	@cd $(BANDERSNATCH_DIR) \
-		&& $(PYTHON) scan.py dependencies.txt dependencies-base.txt
+		&& $(PYTHON) scan.py $(REQS)
 
 # SBOM + vulnerability report only, no download. The report is written even when a
 # malicious package is found (scan.py exit 1); exits with scan.py's status afterwards.
 # Use a local Trivy with: make report TRIVY=trivy
 TRIVY ?= docker run --rm -v "$(CURDIR)/$(BANDERSNATCH_DIR)":/data:ro -w /data -v trivy-cache:/root/.cache/ aquasec/trivy
 .PHONY: report
-report: $(BANDERSNATCH_DIR)/dependencies.txt $(BANDERSNATCH_DIR)/dependencies-base.txt
+report: $(REQ_PATHS)
 	@cd $(BANDERSNATCH_DIR); \
-		$(PYTHON) scan.py dependencies.txt dependencies-base.txt; status=$$?; \
+		$(PYTHON) scan.py $(REQS); status=$$?; \
 		[ $$status -le 1 ] || exit $$status; \
 		$(TRIVY) sbom --quiet --scanners vuln,license --format json sbom.cdx.json > trivy.json || exit 2; \
 		$(PYTHON) report.py trivy.json >> vuln-report.md || exit 2; \
@@ -56,9 +60,9 @@ report: $(BANDERSNATCH_DIR)/dependencies.txt $(BANDERSNATCH_DIR)/dependencies-ba
 
 # mirror-requirements.txt only, no scan: what make download SKIP_SCAN=1 mirrors
 .PHONY: mirror-list
-mirror-list: $(BANDERSNATCH_DIR)/dependencies.txt $(BANDERSNATCH_DIR)/dependencies-base.txt
+mirror-list: $(REQ_PATHS)
 	@cd $(BANDERSNATCH_DIR) \
-		&& $(PYTHON) scan.py --list-only dependencies.txt dependencies-base.txt
+		&& $(PYTHON) scan.py --list-only $(REQS)
 
 # PYTHONS and PLATFORM are required (no defaults): the users' Python versions and uv platform,
 # e.g. make check-wheels PYTHONS="3.11 3.12" PLATFORM=x86_64-manylinux_2_28. make download runs it first.
@@ -72,13 +76,13 @@ endif
 endif
 # Report pinned releases without a wheel for each target Python (wheel-report.md); never blocks
 .PHONY: check-wheels
-check-wheels: $(BANDERSNATCH_DIR)/dependencies.txt $(BANDERSNATCH_DIR)/dependencies-base.txt
+check-wheels: $(REQ_PATHS)
 	@cd $(BANDERSNATCH_DIR) \
-		&& $(PYTHON) check_wheels.py "$(PLATFORM)" "$(PYTHONS)" dependencies.txt dependencies-base.txt
+		&& $(PYTHON) check_wheels.py "$(PLATFORM)" "$(PYTHONS)" $(REQS)
 
 # Skip the security scan with: make download SKIP_SCAN=1
 .PHONY: download
-download: $(if $(SKIP_SCAN),mirror-list,scan) check-wheels $(BANDERSNATCH_DIR)/bandersnatch.conf $(BANDERSNATCH_DIR)/dependencies.txt $(BANDERSNATCH_DIR)/dependencies-base.txt
+download: $(if $(SKIP_SCAN),mirror-list,scan) check-wheels $(BANDERSNATCH_DIR)/bandersnatch.conf $(REQ_PATHS)
 	@echo "Downloading packages..."
 	@cd $(NGINX_DIR) \
 		&& rm -f ./data/pypi/todo; rm -f ./data/pypi/.lock

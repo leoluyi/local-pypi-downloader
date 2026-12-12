@@ -6,7 +6,7 @@ bandersnatch's own Package filtering keeps for mirror-requirements.txt against t
 Exit 1 on any mismatch.
 
 Usage (pin bandersnatch to the Makefile BANDERSNATCH_IMAGE tag):
-  uv run --no-project --with bandersnatch==8.3.0 python3 check_parity.py dependencies.txt dependencies-base.txt
+  uv run --no-project --with bandersnatch==8.3.0 python3 check_parity.py dependencies.txt dependencies-base.txt mirror_only.in
 """
 
 import configparser

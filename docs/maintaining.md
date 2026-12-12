@@ -6,7 +6,7 @@ The port follows bandersnatch 8.3.0 source; `download.sh` and `make prune` run t
 Run the parity check whenever `BANDERSNATCH_IMAGE` changes, `[plugins]` / `[blocklist]` / `[latest_release]` in `bandersnatch.conf` change, or `scan.py`'s selection code changes:
 
 ```sh
-cd bandersnatch && uv run --no-project --with bandersnatch==<BANDERSNATCH_IMAGE tag> python3 check_parity.py dependencies.txt dependencies-base.txt
+cd bandersnatch && uv run --no-project --with bandersnatch==<BANDERSNATCH_IMAGE tag> python3 check_parity.py dependencies.txt dependencies-base.txt mirror_only.in
 ```
 
 It must print `all match`.
