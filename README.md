@@ -115,11 +115,22 @@ make report
 ### 4. 下載
 
 ```bash
-make download
+make download PYTHONS="3.11 3.12" PLATFORM=x86_64-manylinux_2_28
 ```
 
-可以在終端機直接執行，也可以放背景跑並把輸出存成 log，例如 `make download > download.log 2>&1`。
-`make download` 會先跑安全掃描，通過後才開始下載，套件存放在 `nginx/data/pypi/`。
+`PYTHONS` 和 `PLATFORM` 都必填、沒有預設值，請向需求方確認使用者的環境：
+
+- `PYTHONS`：使用者會用來安裝的所有 Python 版本，用空白隔開，例如 `"3.11 3.12"`。
+- `PLATFORM`：使用者機器的平台，寫成 uv 的格式。常見值：`x86_64-manylinux_2_28`（x86_64 Linux、glibc 2.28 以上，例如 RHEL 8、Ubuntu 20.04 以上）、`x86_64-manylinux_2_17`（glibc 2.17 以上，例如 CentOS 7）、`aarch64-manylinux_2_28`（ARM Linux）。完整清單見 `uv help pip compile` 的 `--python-platform`。
+
+可以在終端機直接執行，也可以放背景跑並把輸出存成 log，例如 `make download PYTHONS="3.11 3.12" PLATFORM=x86_64-manylinux_2_28 > download.log 2>&1`。
+`make download` 依序做三件事：
+
+1. 安全掃描：發現惡意套件或掃描出錯就停止，不會下載。
+2. 檢查 wheel：對 `PYTHONS` 的每個版本，列出哪些鎖定版本在 `PLATFORM` 上沒有現成的 wheel，寫到 `bandersnatch/wheel-report.md`。這些套件使用者只能從原始碼編譯安裝（需要編譯器，可能失敗）。這一步只回報，不會擋下載。
+3. 下載：套件存放在 `nginx/data/pypi/`。
+
+只想先看 wheel 檢查結果、不下載，可以執行 `make check-wheels PYTHONS="3.11 3.12" PLATFORM=x86_64-manylinux_2_28`。
 清單大的時候可能要下載數十 GB、花上數小時；中斷後再執行一次 `make download` 會接續下載。
 
 執行結果怎麼判斷：
@@ -130,6 +141,7 @@ make download
 | `MALICIOUS PACKAGES FOUND - download aborted:` | 清單裡有已知惡意套件，下載沒有開始 | 停下來，把 `bandersnatch/vuln-report.md` 交回給需求方，不要自行跳過掃描 |
 | `scan: ...` 錯誤訊息 | 掃描本身失敗，通常是網路或 PyPI 暫時無法連線 | 確認網路後重跑；同一個錯誤持續出現就回報 |
 | `warning: xxx==1.2.3 has no mirrorable files` | 這個鎖定版本沒有 Linux 可用的檔案，鏡像站裡會缺這版 | 下載仍會進行，請把這行一起回報 |
+| `no wheel for Python 3.x: xxx==1.2.3` | 這個版本在該 Python 上沒有 wheel，使用者要從原始碼編譯 | 下載仍會進行，`wheel-report.md` 一起交回 |
 
 `make download SKIP_SCAN=1` 可以跳過掃描，只能在需求方明確同意時使用。
 
@@ -147,6 +159,7 @@ make nginx-stop
 
 - `nginx/data/pypi/` 整個目錄（下載的套件與索引）
 - `bandersnatch/vuln-report.md` 與 `bandersnatch/sbom.cdx.json`
+- `bandersnatch/wheel-report.md`（哪些套件在哪個 Python 版本要從原始碼編譯）
 - `bandersnatch/dependencies.txt` 與 `bandersnatch/mirror-requirements.txt`（實際下載了哪些版本）
 
 ## 下載範圍

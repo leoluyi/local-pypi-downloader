@@ -2,6 +2,7 @@ data/
 pypi/
 dependencies.txt
 mirror-requirements.txt
+wheel-report.md
 sbom.cdx.json
 vuln-report.md
 trivy.json

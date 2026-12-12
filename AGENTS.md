@@ -21,7 +21,9 @@ Work from the repo root; every step below names its command and its done conditi
 4. **Triage.** In `bandersnatch/vuln-report.md`, take every CRITICAL and HIGH row of the Vulnerabilities table (its Fixed column holds the fixed version) and every `forbidden` or `restricted` row of the Licenses table.
    Apply the triage table to every row, then rerun steps 2 and 3.
    Done when every row is either fixed or recorded for the requester; after three rounds, record what is left and move on.
-5. **Download.** `make download > download.log 2>&1`, in the background: a large allowlist means tens of GB and hours.
+5. **Download.** `make download PYTHONS="<users' Python versions>" PLATFORM=<users' uv platform> > download.log 2>&1`, in the background: a large allowlist means tens of GB and hours.
+   Get `PYTHONS` and `PLATFORM` from the operator (both required, no defaults; README section 4 lists common platforms).
+   It scans, then writes `bandersnatch/wheel-report.md` (releases users must build from source on some target Python; report only), then downloads.
    It reruns the scan first and resumes where it stopped, so a failed or interrupted run is simply rerun.
    Done when it exits 0.
 6. **Verify and deliver.** Run README section 5's `pip download` check against the local mirror, then write `bandersnatch/delivery-notes.md` (template below).
@@ -55,7 +57,7 @@ Stop and hand the operator a short summary when: the scan finds a malicious pack
 - Date, resolving machine (OS, arch, Python version):
 - Scan: releases scanned / malicious found (from the vuln-report.md header):
 - allow_list.in changes (diff) and the finding behind each:
-- Open items for the requester (unfixed CRITICAL/HIGH, forbidden/restricted licenses, "no mirrorable files" warnings):
+- Open items for the requester (unfixed CRITICAL/HIGH, forbidden/restricted licenses, "no mirrorable files" warnings, every row of wheel-report.md):
 - pip download check: command and result:
 ```
 

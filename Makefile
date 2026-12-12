@@ -60,9 +60,25 @@ mirror-list: $(BANDERSNATCH_DIR)/dependencies.txt $(BANDERSNATCH_DIR)/dependenci
 	@cd $(BANDERSNATCH_DIR) \
 		&& $(PYTHON) scan.py --list-only dependencies.txt dependencies-base.txt
 
+# PYTHONS and PLATFORM are required (no defaults): the users' Python versions and uv platform,
+# e.g. make check-wheels PYTHONS="3.11 3.12" PLATFORM=x86_64-manylinux_2_28. make download runs it first.
+ifneq ($(filter check-wheels download,$(MAKECMDGOALS)),)
+ifndef PYTHONS
+$(error PYTHONS is required: the Python versions the mirror's users run, e.g. PYTHONS="3.11 3.12")
+endif
+ifndef PLATFORM
+$(error PLATFORM is required: the users' platform as a uv --python-platform value, e.g. PLATFORM=x86_64-manylinux_2_28)
+endif
+endif
+# Report pinned releases without a wheel for each target Python (wheel-report.md); never blocks
+.PHONY: check-wheels
+check-wheels: $(BANDERSNATCH_DIR)/dependencies.txt $(BANDERSNATCH_DIR)/dependencies-base.txt
+	@cd $(BANDERSNATCH_DIR) \
+		&& $(PYTHON) check_wheels.py "$(PLATFORM)" "$(PYTHONS)" dependencies.txt dependencies-base.txt
+
 # Skip the security scan with: make download SKIP_SCAN=1
 .PHONY: download
-download: $(if $(SKIP_SCAN),mirror-list,scan) $(BANDERSNATCH_DIR)/bandersnatch.conf $(BANDERSNATCH_DIR)/dependencies.txt $(BANDERSNATCH_DIR)/dependencies-base.txt
+download: $(if $(SKIP_SCAN),mirror-list,scan) check-wheels $(BANDERSNATCH_DIR)/bandersnatch.conf $(BANDERSNATCH_DIR)/dependencies.txt $(BANDERSNATCH_DIR)/dependencies-base.txt
 	@echo "Downloading packages..."
 	@cd $(NGINX_DIR) \
 		&& rm -f ./data/pypi/todo; rm -f ./data/pypi/.lock

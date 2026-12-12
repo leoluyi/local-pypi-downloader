@@ -1,7 +1,8 @@
-"""Offline tests for scan.py and report.py. Run: uv run --no-project --with packaging python3 -m unittest test_scan"""
+"""Offline tests for scan.py, report.py and check_wheels.py. Run: uv run --no-project --with packaging python3 -m unittest test_scan"""
 
 import unittest
 
+from check_wheels import requirement_lines
 from report import render
 import os
 import tempfile
@@ -90,6 +91,12 @@ class MirroredVersionsTest(unittest.TestCase):
                 f.write("[plugins]\nenabled =\n    project_requirements\n[blocklist]\nplatforms =\n    windows\n"
                         "[latest_release]\nkeep = 5\n")
             self.assertEqual(rules_of(path), (0, ([], [])))
+
+
+class WheelCheckTest(unittest.TestCase):
+    def test_keeps_markers_drops_comments_and_options(self):
+        text = "# via uv\n--index-url https://x\n\nnumpy==1.26.4 ; python_full_version < '3.12'  # pin\nsix==1.17.0\n"
+        self.assertEqual(list(requirement_lines(text)), ["numpy==1.26.4 ; python_full_version < '3.12'", "six==1.17.0"])
 
 
 class LicenseTest(unittest.TestCase):
