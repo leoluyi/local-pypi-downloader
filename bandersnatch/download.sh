@@ -3,4 +3,4 @@ docker run $([ -t 0 ] && [ -t 1 ] && echo -it) \
   -v "$(pwd)"/bandersnatch.conf:/data/bandersnatch.conf:ro \
   -v "$(pwd)"/mirror-requirements.txt:/data/mirror-requirements.txt:ro \
   -v "$(dirname "$(pwd)")"/nginx/data/pypi:/data/pypi/ \
-  pypa/bandersnatch bandersnatch -c /data/bandersnatch.conf mirror --force-check
+  "${BANDERSNATCH_IMAGE:?run it through make download}" bandersnatch -c /data/bandersnatch.conf mirror --force-check

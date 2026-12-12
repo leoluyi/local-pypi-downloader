@@ -1,19 +1,13 @@
 BANDERSNATCH_DIR := ./bandersnatch
 NGINX_DIR := ./nginx
+# Pinned to the bandersnatch version scan.py's release selection is ported from; see docs/maintaining.md before changing it
+export BANDERSNATCH_IMAGE := pypa/bandersnatch:8.3.0
 
 .PHONY: build-dependencies
 build-dependencies: clean-dependencies $(BANDERSNATCH_DIR)/allow_list.in
-	@echo "(pip-tools) Building dependencies.txt..."
+	@echo "(uv) Building dependencies.txt..."
 	@cd $(BANDERSNATCH_DIR) \
-		&& pip-compile --verbose --no-annotate --resolver backtracking --output-file=dependencies.txt allow_list.in \
-		&& bash build_bandersnatch_conf.sh
-
-.PHONY: build-dependencies-pipenv
-build-dependencies-pipenv: clean-dependencies $(BANDERSNATCH_DIR)/allow_list.in
-	@echo "(pipenv) Building dependencies.txt..."
-	@cd $(BANDERSNATCH_DIR) \
-		&& sed '/^\s*$$/d; /^\s*\#/d' allow_list.in | xargs -n1 pipenv install --skip-lock \
-		&& pipenv run pip freeze > dependencies.txt \
+		&& uv pip compile --universal --no-annotate --output-file=dependencies.txt allow_list.in \
 		&& bash build_bandersnatch_conf.sh
 
 # scan.py needs `packaging` for PEP 440 ordering; override with e.g. make scan PYTHON=python3
@@ -61,7 +55,7 @@ prune: $(BANDERSNATCH_DIR)/bandersnatch.conf
 			-v "$$(pwd)"/bandersnatch.conf:/data/bandersnatch.conf:ro \
 			-v "$$(pwd)"/mirror-requirements.txt:/data/mirror-requirements.txt:ro \
 			-v "$$(dirname "$$(pwd)")"/nginx/data/pypi:/data/pypi/ \
-			pypa/bandersnatch bandersnatch -c /data/bandersnatch.conf verify --delete $(if $(CONFIRM),,--dry-run)
+			$(BANDERSNATCH_IMAGE) bandersnatch -c /data/bandersnatch.conf verify --delete $(if $(CONFIRM),,--dry-run)
 
 .PHONY: nginx-start
 nginx-start:

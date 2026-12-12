@@ -55,12 +55,21 @@ def parse_requirements(text):
     for raw in text.splitlines():
         line = re.sub(r"\[[^]]*\]", "", raw.split("#", 1)[0].split(";", 1)[0])
         line = re.sub(r"\s+", "", line)
-        if not line:
+        if not line or line.startswith("-"):  # pip options (--index-url, -r): bandersnatch skips them too
             continue
         m = REQ_RE.match(line)
         if not m:
             raise ValueError(f"unsupported requirement {line!r} (use name or name==version)")
         yield re.sub(r"[-_.]+", "-", m[1]).lower(), m[2]
+
+
+def projects_of(texts):
+    """{name: set of pinned versions} over all requirements texts; an unpinned line never drops a pin."""
+    projects = {}
+    for text in texts:
+        for name, version in parse_requirements(text):
+            projects.setdefault(name, set()).update([version] if version else [])
+    return projects
 
 
 def rules_of(conf_path):
@@ -150,27 +159,27 @@ def pinned_releases(releases, pins):
     return kept
 
 
-def selected_versions(project, pinned, keep, exclude):
-    """Versions mirrored for a project: the pinned one plus the newest `keep`, among releases that
+def selected_versions(project, pins, keep, exclude):
+    """Versions mirrored for a project: its pinned ones plus the newest `keep`, among releases that
     still have files after exclude_platform (file filters run before release filters in mirror.py)."""
     available = mirrored_versions(project, 0, exclude)
-    wanted = mirrored_versions(project, keep, exclude) + ([pinned] if pinned else [])
-    versions = pinned_releases(available, wanted)
-    if pinned and not pinned_releases(available, [pinned]):
-        print(f"warning: {project['info']['name']}=={pinned} has no mirrorable files; installing it from the mirror will fail",
-              file=sys.stderr)
+    versions = pinned_releases(available, mirrored_versions(project, keep, exclude) + sorted(pins))
+    for pin in sorted(pins):
+        if not pinned_releases(available, [pin]):
+            print(f"warning: {project['info']['name']}=={pin} has no mirrorable files; installing it from the mirror will fail",
+                  file=sys.stderr)
     return versions
 
 
-def releases_of(name, pinned, keep, exclude):
-    """name==version strings bandersnatch mirrors for a project; the pinned version if PyPI removed it."""
+def releases_of(name, pins, keep, exclude):
+    """name==version strings bandersnatch mirrors for a project; the pinned versions if PyPI removed it."""
     try:
         project = http_json(PYPI_JSON.format(name))
     except urllib.error.HTTPError as e:
-        if e.code == 404 and pinned:  # removed (often malicious) projects: still report the pinned release
-            return [f"{name}=={pinned}"]
+        if e.code == 404 and pins:  # removed (often malicious) projects: still report the pinned releases
+            return [f"{name}=={p}" for p in sorted(pins)]
         raise
-    return [f"{name}=={v}" for v in selected_versions(project, pinned, keep, exclude)]
+    return [f"{name}=={v}" for v in selected_versions(project, pins, keep, exclude)]
 
 
 def release_info(req):
@@ -277,10 +286,11 @@ def print_table(title, rows, file=sys.stdout):
 
 def main(paths, list_only=False):
     keep, exclude = rules_of(CONF_PATH)
-    projects = {}
+    texts = []
     for path in paths:
         with open(path) as f:
-            projects.update(parse_requirements(f.read()))
+            texts.append(f.read())
+    projects = projects_of(texts)
     print(f"Listing releases of {len(projects)} projects from PyPI (pinned + latest_release keep={keep})...")
     with ThreadPoolExecutor(max_workers=8) as pool:
         reqs = [r for rs in pool.map(lambda p: releases_of(*p, keep, exclude), projects.items()) for r in rs]

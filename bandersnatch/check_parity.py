@@ -5,7 +5,7 @@ Compares the exclude_platform rules built from bandersnatch.conf, then, per proj
 bandersnatch's own Package filtering keeps for mirror-requirements.txt against the ones scan.py scans.
 Exit 1 on any mismatch.
 
-Usage (pin bandersnatch to the version the pypa/bandersnatch image runs):
+Usage (pin bandersnatch to the Makefile BANDERSNATCH_IMAGE tag):
   uv run --no-project --with bandersnatch==8.3.0 python3 check_parity.py dependencies.txt dependencies-base.txt
 """
 

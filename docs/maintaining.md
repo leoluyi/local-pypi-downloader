@@ -1,13 +1,12 @@
 # Maintaining scan.py's bandersnatch parity
 
 `bandersnatch/scan.py` reimplements bandersnatch's `exclude_platform` and `latest_release` plugins to write `mirror-requirements.txt` (pinned version plus newest `keep` per project), which bandersnatch mirrors through `project_requirements_pinned`; the scan covers exactly those releases.
-The port follows bandersnatch 8.3.0 source; `download.sh` runs the unpinned `pypa/bandersnatch` image, so a new image release can silently change what gets downloaded.
+The port follows bandersnatch 8.3.0 source; `download.sh` and `make prune` run the image pinned in the Makefile's `BANDERSNATCH_IMAGE`; bumping it can change what gets downloaded.
 
-Run the parity check whenever the bandersnatch version changes, `[plugins]` / `[blocklist]` / `[latest_release]` in `bandersnatch.conf` change, or `scan.py`'s selection code changes:
+Run the parity check whenever `BANDERSNATCH_IMAGE` changes, `[plugins]` / `[blocklist]` / `[latest_release]` in `bandersnatch.conf` change, or `scan.py`'s selection code changes:
 
 ```sh
-docker run --rm pypa/bandersnatch bandersnatch --version   # version to pin below
-cd bandersnatch && uv run --no-project --with bandersnatch==<that version> python3 check_parity.py dependencies.txt dependencies-base.txt
+cd bandersnatch && uv run --no-project --with bandersnatch==<BANDERSNATCH_IMAGE tag> python3 check_parity.py dependencies.txt dependencies-base.txt
 ```
 
 It must print `all match`.

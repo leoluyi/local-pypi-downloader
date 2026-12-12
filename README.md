@@ -2,7 +2,7 @@
 
 這個 repo 依照一份套件清單（allowlist），從 PyPI 下載套件與它們的相依套件，建立一個可以離線使用的 PyPI 鏡像站。
 下載前會先做安全掃描：發現惡意套件就停止下載，已知漏洞只列在報告裡。
-底層工具是 [pip-tools](https://github.com/jazzband/pip-tools)（解相依）與 [bandersnatch](https://bandersnatch.readthedocs.io/)（鏡像 PyPI）。
+底層工具是 [uv](https://docs.astral.sh/uv/)（解相依、執行掃描）與 [bandersnatch](https://bandersnatch.readthedocs.io/)（鏡像 PyPI）。
 名詞說明見 [GLOSSARY.md](GLOSSARY.md)。
 
 ## 給下載人員：操作步驟
@@ -16,13 +16,12 @@
 - `make`、`git`
 - Docker（下載、報告、清理都在 container 裡跑），並確認 `docker run hello-world` 可以執行
 - `docker-compose` 獨立指令（啟動本機鏡像站用），確認 `docker-compose version` 可以執行；只有 `docker compose` plugin 不夠
-- [uv](https://docs.astral.sh/uv/)：執行安全掃描（`curl -LsSf https://astral.sh/uv/install.sh | sh`）
-- pip-tools：解相依（`pipx install pip-tools`，或 macOS 用 `brew install pip-tools`）
+- [uv](https://docs.astral.sh/uv/)：解相依與執行安全掃描（`curl -LsSf https://astral.sh/uv/install.sh | sh`）
 
 先把要用的 image 拉下來：
 
 ```bash
-docker pull pypa/bandersnatch
+docker pull pypa/bandersnatch:8.3.0   # 版本跟 Makefile 的 BANDERSNATCH_IMAGE 一致
 docker pull aquasec/trivy
 docker pull nginx
 ```
@@ -48,8 +47,11 @@ acryl-datahub[teradata]
 make build-dependencies
 ```
 
-這一步會用 pip-compile 解出所有相依套件與版本，寫到 `bandersnatch/dependencies.txt`，並重新產生 `bandersnatch/bandersnatch.conf`。
-請用跟目標環境相同的 Python 版本執行，因為 pip-compile 是依照執行它的 Python 版本與平台來挑相依版本。
+這一步會用 `uv pip compile --universal` 解出所有相依套件與版本，寫到 `bandersnatch/dependencies.txt`，並重新產生 `bandersnatch/bandersnatch.conf`。
+`--universal` 會解出一份所有平台都適用的清單（例如只有 Linux 需要的套件會標上 `; sys_platform == 'linux'`），所以在 macOS 或 Linux 上跑結果相同。
+執行時的 Python 版本是解相依的下限，預設是 PATH 上的第一個 `python3`。
+請用 `UV_PYTHON` 指定不高於使用者實際環境的版本，例如 `UV_PYTHON=3.12 make build-dependencies`。
+版本太新時，uv 可能為了找到有該版本 wheel 的套件，悄悄退回很舊的版本（例如在 Python 3.15 下 `acryl-datahub` 被解成 0.8.24.1），所以解完請看一下主要套件的版本是否合理。
 解不出來（版本衝突）時，調整 `allow_list.in` 的版本限制後重跑。
 
 ### 3. 先看掃描報告（建議）
@@ -83,7 +85,6 @@ make download
 | `warning: xxx==1.2.3 has no mirrorable files` | 這個鎖定版本沒有 Linux 可用的檔案，鏡像站裡會缺這版 | 下載仍會進行，請把這行一起回報 |
 
 `make download SKIP_SCAN=1` 可以跳過掃描，只能在需求方明確同意時使用。
-也不要用 `downdoad-single.sh`：它用另一份設定直接下載，不經過安全掃描。
 
 ### 5. 檢查並交付
 
@@ -142,6 +143,6 @@ make prune CONFIRM=1   # 確認清單沒問題後才真的刪除
 
 ## 參考資料
 
-- https://github.com/jazzband/pip-tools
+- https://docs.astral.sh/uv/pip/compile/
 - https://bandersnatch.readthedocs.io/en/latest/filtering_configuration.html
 - https://github.com/benjaminsingleton/bandersnatch-docker
