@@ -6,7 +6,7 @@ from report import render
 import os
 import tempfile
 
-from scan import classify, cyclonedx, keep_of, licenses_of, mirrored_versions, parse_requirements, report_header
+from scan import rules_of, classify, cyclonedx, exclude_platform_rules, licenses_of, mirrored_versions, parse_requirements, report_header
 
 
 class ParseTest(unittest.TestCase):
@@ -35,15 +35,39 @@ class MirroredVersionsTest(unittest.TestCase):
         self.assertEqual(mirrored_versions(p, 2), ["2.0a3", "1.0"])
         self.assertEqual(sorted(mirrored_versions(p, 0)), ["1.0", "2.0a1", "2.0a2", "2.0a3"])
 
-    def test_keep_from_conf(self):
+    def test_excluded_platform_release_frees_its_slot(self):
+        exclude = exclude_platform_rules(["windows", "macos", "py3.6"])
+        p = {"info": {"version": "4.0"}, "releases": {
+            "4.0": [{"filename": "x-4.0.tar.gz", "packagetype": "sdist"}],
+            "3.0": [{"filename": "x-3.0-cp312-cp312-win_amd64.whl", "packagetype": "bdist_wheel"},
+                    {"filename": "x-3.0-cp312-cp312-macosx_11_0_arm64.whl", "packagetype": "bdist_wheel"}],
+            "2.0": [{"filename": "x-2.0-cp36-cp36m-manylinux1_x86_64.whl", "packagetype": "bdist_wheel"}],
+            "1.0": [{"filename": "x-1.0-py3-none-any.whl", "packagetype": "bdist_wheel"}],
+        }}
+        self.assertEqual(mirrored_versions(p, 2, exclude), ["4.0", "1.0"])
+        self.assertEqual(mirrored_versions(p, 2), ["4.0", "3.0"])
+
+    def test_python_version_patterns_match_bandersnatch(self):
+        patterns, _ = exclude_platform_rules(["py3.6"])
+        for p in ["-cp36-", "-pp36-", "-py3.6-", "-py3.6."]:
+            self.assertIn(p, patterns)
+        with self.assertRaises(ValueError):
+            exclude_platform_rules(["aarch64"])
+
+    def test_rules_from_conf(self):
         with tempfile.TemporaryDirectory() as d:
             path = os.path.join(d, "b.conf")
             with open(path, "w") as f:
-                f.write("[plugins]\nenabled =\n    latest_release\n[latest_release]\nkeep = 5\n")
-            self.assertEqual(keep_of(path), 5)
+                f.write("[plugins]\nenabled =\n    exclude_platform\n    latest_release\n"
+                        "[blocklist]\nplatforms =\n    windows\n[latest_release]\nkeep = 5\n")
+            keep, (patterns, packagetypes) = rules_of(path)
+            self.assertEqual(keep, 5)
+            self.assertIn("win_amd64", patterns)
+            self.assertIn("bdist_msi", packagetypes)
             with open(path, "w") as f:
-                f.write("[plugins]\nenabled =\n    project_requirements\n[latest_release]\nkeep = 5\n")
-            self.assertEqual(keep_of(path), 0)
+                f.write("[plugins]\nenabled =\n    project_requirements\n[blocklist]\nplatforms =\n    windows\n"
+                        "[latest_release]\nkeep = 5\n")
+            self.assertEqual(rules_of(path), (0, ([], [])))
 
 
 class LicenseTest(unittest.TestCase):

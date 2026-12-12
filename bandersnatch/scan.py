@@ -7,7 +7,7 @@ and the markdown report header (scan info + malicious packages);
 `make report` appends Trivy's CVE and license sections (report.py).
 
 Scans the releases bandersnatch mirrors: per project, the newest `[latest_release] keep`
-releases chosen as bandersnatch.conf's latest_release plugin does; pinned versions only pick the project.
+releases chosen as bandersnatch.conf's exclude_platform and latest_release plugins do; pinned versions only pick the project.
 
 Usage: python3 scan.py dependencies.txt dependencies-base.txt
 """
@@ -23,6 +23,7 @@ import urllib.request
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 
+from packaging.tags import INTERPRETER_SHORT_NAMES
 from packaging.version import InvalidVersion, Version
 
 OSV_API = "https://api.osv.dev/v1/querybatch"
@@ -58,31 +59,63 @@ def parse_requirements(text):
         yield re.sub(r"[-_.]+", "-", m[1]).lower(), m[2]
 
 
-def keep_of(conf_path):
-    """latest_release `keep` from bandersnatch.conf; 0 (keep all) when unset, as bandersnatch does."""
+def rules_of(conf_path):
+    """(keep, exclude) from bandersnatch.conf: latest_release `keep` (0 = keep all, as bandersnatch does) and
+    exclude_platform's (filename patterns, packagetypes), both empty when the plugin is off."""
     conf = configparser.ConfigParser()
     if not conf.read(conf_path):
         raise FileNotFoundError(conf_path)
-    if "latest_release" not in conf.get("plugins", "enabled", fallback="").split():
-        return 0
-    if conf.get("latest_release", "sort_by", fallback="version") != "version":
-        raise ValueError("latest_release sort_by other than 'version' is not supported")
-    try:
-        return int(conf.get("latest_release", "keep", fallback="0"))
-    except ValueError:
-        return 0
+    plugins = conf.get("plugins", "enabled", fallback="").split()
+    keep = 0
+    if "latest_release" in plugins:
+        if conf.get("latest_release", "sort_by", fallback="version") != "version":
+            raise ValueError("latest_release sort_by other than 'version' is not supported")
+        try:
+            keep = int(conf.get("latest_release", "keep", fallback="0"))
+        except ValueError:
+            pass
+    tags = conf.get("blocklist", "platforms", fallback="").split() if "exclude_platform" in plugins else []
+    return keep, exclude_platform_rules(tags)
 
 
-def mirrored_versions(project, keep):
-    """Versions bandersnatch's latest_release plugin keeps (bandersnatch 8.3 latest_name.py, sort_by=version).
+def exclude_platform_rules(tags):
+    """(filename patterns, packagetypes) bandersnatch 8.3 exclude_platform builds from `platforms` tags
+    (bandersnatch_filter_plugins/filename_name.py, utils.parse_version)."""
+    patterns, packagetypes = [], []
+    for tag in (t.lower() for t in tags):
+        if tag in ("windows", "win"):
+            patterns += [".win32", "-win32", "win_amd64", "win-amd64", "win_arm64", "win-arm64"]
+            packagetypes += ["bdist_msi", "bdist_wininst"]
+        elif tag in ("macos", "macosx"):
+            patterns += ["macosx_", "macosx-"]
+            packagetypes += ["bdist_dmg"]
+        elif tag == "freebsd":
+            patterns += [".freebsd", "-freebsd"]
+        elif re.fullmatch(r"py[23](\.\d+)?", tag):
+            dotted = tag[2:]
+            interpreters = [i for i in INTERPRETER_SHORT_NAMES.values() if i != "py"]
+            patterns += [f"-{i}{dotted.replace('.', '')}-" for i in interpreters] + [f"-py{dotted}-", f"-py{dotted}."]
+        else:  # linux, architecture and raw platform-tag rules are not ported: fail closed instead of guessing
+            raise ValueError(f"exclude_platform tag {tag!r} is not supported by scan.py")
+    return patterns, packagetypes
 
-    Releases without files are dropped first (package.filter_all_releases_files runs before release filters);
-    pre-releases and yanked releases are kept; non-PEP 440 versions are skipped; PyPI's info.version is
-    always kept, taking the last slot when needed.
-    shortcut: exclude_platform is not applied, so a release with only excluded-platform files is still
-    scanned (over-reports); replicate the plugin if such releases show up in reports.
+
+def excluded(file, exclude):
+    """True if exclude_platform drops this release file; sdists are never dropped."""
+    patterns, packagetypes = exclude
+    if file.get("packagetype") == "sdist":
+        return False
+    return file.get("packagetype") in packagetypes or any(p in file["filename"] for p in patterns)
+
+
+def mirrored_versions(project, keep, exclude=((), ())):
+    """Versions bandersnatch mirrors (bandersnatch 8.3 mirror.py, latest_name.py with sort_by=version).
+
+    exclude_platform runs first and releases left without files are dropped, so an older release can move up
+    into the newest `keep`; pre-releases and yanked releases are kept; non-PEP 440 versions are skipped;
+    PyPI's info.version is always kept, taking the last slot when needed.
     """
-    releases = [v for v, files in project["releases"].items() if files]
+    releases = [v for v, files in project["releases"].items() if any(not excluded(f, exclude) for f in files)]
     if keep == 0:
         return releases
     parsed = []
@@ -98,7 +131,7 @@ def mirrored_versions(project, keep):
     return names
 
 
-def releases_of(name, pinned, keep):
+def releases_of(name, pinned, keep, exclude):
     """name==version strings bandersnatch mirrors for a project; the pinned version if PyPI removed it."""
     try:
         project = http_json(PYPI_JSON.format(name))
@@ -106,7 +139,7 @@ def releases_of(name, pinned, keep):
         if e.code == 404 and pinned:  # removed (often malicious) projects: still report the pinned release
             return [f"{name}=={pinned}"]
         raise
-    return [f"{name}=={v}" for v in mirrored_versions(project, keep)]
+    return [f"{name}=={v}" for v in mirrored_versions(project, keep, exclude)]
 
 
 def release_info(req):
@@ -212,14 +245,14 @@ def print_table(title, rows, file=sys.stdout):
 
 
 def main(paths):
-    keep = keep_of(CONF_PATH)
+    keep, exclude = rules_of(CONF_PATH)
     projects = {}
     for path in paths:
         with open(path) as f:
             projects.update(parse_requirements(f.read()))
     print(f"Listing releases of {len(projects)} projects from PyPI (latest_release keep={keep})...")
     with ThreadPoolExecutor(max_workers=8) as pool:
-        reqs = [r for rs in pool.map(lambda p: releases_of(*p, keep), projects.items()) for r in rs]
+        reqs = [r for rs in pool.map(lambda p: releases_of(*p, keep, exclude), projects.items()) for r in rs]
     if not reqs:
         raise ValueError("no releases to scan")
 

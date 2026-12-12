@@ -31,9 +31,10 @@ make download
 ```
 
 `make download` first runs `make scan`, which checks against [osv.dev](https://osv.dev) the same releases bandersnatch downloads for every project in `dependencies.txt` and `dependencies-base.txt`.
-That is the newest `keep` releases from `[latest_release]` in `bandersnatch.conf`, ordered by PEP 440 version like bandersnatch's `latest_release` plugin: pre-releases and yanked releases count, releases without files do not, and PyPI's current version is always included.
+That is the newest `keep` releases from `[latest_release]` in `bandersnatch.conf`, ordered by PEP 440 version like bandersnatch's `latest_release` plugin: pre-releases and yanked releases count, and PyPI's current version is always included.
+As in bandersnatch, `exclude_platform` (`[blocklist] platforms`) is applied first, so a release left with no files (for example only Windows wheels) is skipped and the next older release takes its place.
+scan.py supports the `windows`, `macos`, `freebsd` and `pyX.Y` platform tags; any other tag stops the scan.
 The `==version` pins in the requirements files only select the project; they do not change which releases are scanned or downloaded.
-Releases that contain only files `exclude_platform` drops (for example Windows-only wheels) are still scanned, so the report can list a few releases that are not downloaded.
 A known malicious package (`MAL-*` advisory) or any scan error stops the download; known vulnerabilities are only counted.
 The scan runs with `uv` to get `packaging`; use `make scan PYTHON=python3` if `packaging` is installed in your Python.
 To skip the scan, run `make download SKIP_SCAN=1`.
