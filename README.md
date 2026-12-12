@@ -11,22 +11,57 @@
 
 ### 0. 準備環境
 
-需要 Linux 或 macOS，並安裝：
+**作業系統與硬體**
 
-- `make`、`git`
-- Docker（下載、報告、清理都在 container 裡跑），並確認 `docker run hello-world` 可以執行
-- `docker-compose` 獨立指令（啟動本機鏡像站用），確認 `docker-compose version` 可以執行；只有 `docker compose` plugin 不夠
-- [uv](https://docs.astral.sh/uv/)：解相依與執行安全掃描（`curl -LsSf https://astral.sh/uv/install.sh | sh`）
+- Linux（x86_64 或 arm64）或 macOS（Intel 或 Apple Silicon）。Windows 請在 WSL2 的 Linux 裡操作。
+- 硬碟：下載的套件可能有數十 GB（例如約 350 個套件的清單約 30 GB），另外預留約 5 GB 給 Docker image 與 Trivy 漏洞資料庫。
+- 不需要另外安裝 Python：uv 會自動下載它需要的 Python。
 
-先把要用的 image 拉下來：
+**要安裝的工具**
+
+| 工具 | 用途 | macOS 安裝 | Linux 安裝 |
+|---|---|---|---|
+| git、make、curl | 取得 repo、執行指令 | `xcode-select --install` | Ubuntu/Debian：`sudo apt-get install -y git make curl`；RHEL/Rocky：`sudo dnf install -y git make curl` |
+| Docker（含 Compose） | 下載、掃描報告、本機鏡像站都在 container 裡跑 | [Docker Desktop for Mac](https://docs.docker.com/desktop/setup/install/mac-install/) | [Docker Engine 安裝說明](https://docs.docker.com/engine/install/)，或官方腳本 `curl -fsSL https://get.docker.com \| sudo sh` |
+| [uv](https://docs.astral.sh/uv/getting-started/installation/) | 解相依、執行安全掃描 | `curl -LsSf https://astral.sh/uv/install.sh \| sh` | `curl -LsSf https://astral.sh/uv/install.sh \| sh` |
+
+Docker 補充說明：
+
+- Docker Desktop 對員工 250 人以上或年營收 1000 萬美元以上的公司需要付費授權，請依貴公司規定選擇。
+- Linux 安裝完 Docker 後，執行 `sudo usermod -aG docker $USER` 並重新登入，才能不加 `sudo` 執行 docker。
+- Docker Desktop 與官方 Docker Engine 都內建 Compose，不需要另外安裝；舊版只有 `docker-compose` 指令也可以，Makefile 會自動判斷。
+
+安裝 uv 之後，請開一個新的終端機視窗，讓 `uv` 指令生效。
+
+**網路**
+
+機器要能連到下列網址（有 proxy 時，請設定 `HTTPS_PROXY` 環境變數，以及 [Docker 的 proxy 設定](https://docs.docker.com/engine/daemon/proxy/)）：
+
+| 網址 | 用途 |
+|---|---|
+| `pypi.org`、`files.pythonhosted.org` | 套件清單與套件檔案 |
+| `api.osv.dev` | 惡意套件與漏洞查詢 |
+| `registry-1.docker.io` | 下載 Docker image（bandersnatch、Trivy、nginx） |
+| `mirror.gcr.io`、`ghcr.io` | Trivy 下載漏洞資料庫 |
+| `astral.sh`、`github.com` | 安裝 uv、uv 下載 Python |
+
+**檢查環境**
+
+裝好之後，在 repo 根目錄執行：
+
+```bash
+make check-env
+```
+
+看到 `Environment OK` 就完成了；缺什麼會逐行列出 `MISSING:` 或 `UNREACHABLE:`，照上面的表補齊後再執行一次。
+
+建議先把 image 拉下來，避免下載途中才去抓：
 
 ```bash
 docker pull pypa/bandersnatch:8.3.0   # 版本跟 Makefile 的 BANDERSNATCH_IMAGE 一致
 docker pull aquasec/trivy
 docker pull nginx
 ```
-
-機器要能連到 `pypi.org`、`files.pythonhosted.org`、`api.osv.dev`，以及 Trivy 下載漏洞資料庫用的 `ghcr.io`。
 
 ### 1. 填寫套件清單
 
@@ -104,7 +139,7 @@ make download
 
 ```bash
 make nginx-start
-pip download --no-deps --index-url http://localhost:8081/simple/ pip -d /tmp/check
+uvx pip download --no-deps --index-url http://localhost:8081/simple/ pip -d /tmp/check   # 透過 uv 執行 pip，不用另外裝 Python
 make nginx-stop
 ```
 

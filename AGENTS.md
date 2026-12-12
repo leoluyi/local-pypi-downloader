@@ -7,8 +7,8 @@ Work from the repo root; every step below names its command and its done conditi
 
 ## Steps
 
-1. **Preflight.** Install what README section 0 lists, then run `docker run --rm hello-world`, `docker-compose version`, `uv --version`.
-   Done when all three succeed (`docker-compose` is the standalone binary `make nginx-start` calls, not the `docker compose` plugin).
+1. **Preflight.** `make check-env`.
+   Done when it prints `Environment OK`; for each `MISSING:` or `UNREACHABLE:` line, hand the operator the matching install step or network rule from README section 0, then rerun.
 2. **Resolve.** `make build-dependencies PYTHON_VERSION=<lowest Python the mirror's users run>`; get that version from the operator, it is required and has no default.
    It resolves with `uv pip compile --universal --python-version`, so the result is the same on any machine and covers every platform.
    Done when it exits 0, `bandersnatch/dependencies.txt` is rewritten, and every allowlisted package resolved to a recent version: compare each one with its latest on PyPI and report any that fell years behind, because a wrong `PYTHON_VERSION` makes the resolver silently pick ancient releases.
@@ -18,11 +18,7 @@ Work from the repo root; every step below names its command and its done conditi
    - non-zero and stderr contains `MALICIOUS PACKAGES FOUND`: a malicious package (`MAL-*`). Stop and escalate with `bandersnatch/vuln-report.md`.
    - any other non-zero: scan error. Rerun once; if it fails again, escalate with the error output.
    Also collect every `warning: ... has no mirrorable files` line for the delivery notes.
-4. **Triage.** List the findings that need action:
-   ```sh
-   jq -r '.Results[]?.Vulnerabilities[]? | select(.Severity=="CRITICAL" or .Severity=="HIGH") | [.Severity,.PkgName,.InstalledVersion,(.FixedVersion // "-"),.VulnerabilityID] | @tsv' bandersnatch/trivy.json | sort -u
-   jq -r '.Results[]?.Licenses[]? | select(.Category=="forbidden" or .Category=="restricted") | [.Category,.PkgName,.Name] | @tsv' bandersnatch/trivy.json | sort -u
-   ```
+4. **Triage.** In `bandersnatch/vuln-report.md`, take every CRITICAL and HIGH row of the Vulnerabilities table (its Fixed column holds the fixed version) and every `forbidden` or `restricted` row of the Licenses table.
    Apply the triage table to every row, then rerun steps 2 and 3.
    Done when every row is either fixed or recorded for the requester; after three rounds, record what is left and move on.
 5. **Download.** `make download > download.log 2>&1`, in the background: a large allowlist means tens of GB and hours.

@@ -2,6 +2,22 @@ BANDERSNATCH_DIR := ./bandersnatch
 NGINX_DIR := ./nginx
 # Pinned to the bandersnatch version scan.py's release selection is ported from; see docs/maintaining.md before changing it
 export BANDERSNATCH_IMAGE := pypa/bandersnatch:8.3.0
+# Docker Compose v2 plugin when present, else the old standalone binary
+COMPOSE = $(shell docker compose version >/dev/null 2>&1 && echo "docker compose" || echo docker-compose)
+
+# Check the tools and network access README section 0 lists
+.PHONY: check-env
+check-env:
+	@ok=1; \
+	for c in make git curl docker uv; do \
+		command -v $$c >/dev/null 2>&1 || { echo "MISSING: $$c (install: README section 0)"; ok=0; }; \
+	done; \
+	docker info >/dev/null 2>&1 || { echo "MISSING: a running Docker daemon (start Docker, or add your user to the docker group)"; ok=0; }; \
+	$(COMPOSE) version >/dev/null 2>&1 || { echo "MISSING: docker compose (install: README section 0)"; ok=0; }; \
+	for u in https://pypi.org https://files.pythonhosted.org https://api.osv.dev https://registry-1.docker.io/v2/ https://mirror.gcr.io/v2/ https://ghcr.io/v2/ https://github.com; do \
+		curl -s -o /dev/null --max-time 15 $$u || { echo "UNREACHABLE: $$u (check firewall or HTTPS_PROXY)"; ok=0; }; \
+	done; \
+	if [ $$ok = 1 ]; then echo "Environment OK"; else exit 1; fi
 
 # PYTHON_VERSION is required: the lowest Python this allowlist targets, e.g. make build-dependencies PYTHON_VERSION=3.12.
 # Checked at parse time so clean-dependencies does not delete dependencies.txt first.
@@ -34,7 +50,7 @@ report: $(BANDERSNATCH_DIR)/dependencies.txt $(BANDERSNATCH_DIR)/dependencies-ba
 		$(PYTHON) scan.py dependencies.txt dependencies-base.txt; status=$$?; \
 		[ $$status -le 1 ] || exit $$status; \
 		$(TRIVY) sbom --quiet --scanners vuln,license --format json sbom.cdx.json > trivy.json || exit 2; \
-		python3 report.py trivy.json >> vuln-report.md || exit 2; \
+		$(PYTHON) report.py trivy.json >> vuln-report.md || exit 2; \
 		echo "Wrote $(BANDERSNATCH_DIR)/sbom.cdx.json and $(BANDERSNATCH_DIR)/vuln-report.md"; \
 		exit $$status
 
@@ -69,20 +85,20 @@ nginx-start:
 	@echo "Starting nginx..."
 	@cd $(NGINX_DIR) \
 		&& chmod -R o+rX ./data/ \
-		&& docker-compose up -d
+		&& $(COMPOSE) up -d
 
 .PHONY: nginx-restart
 nginx-restart:
 	@echo "Starting nginx..."
 	@cd $(NGINX_DIR) \
 		&& chmod -R o+rX ./data/ \
-		&& docker-compose down; docker-compose up -d
+		&& $(COMPOSE) down; $(COMPOSE) up -d
 
 .PHONY: nginx-stop
 nginx-stop:
 	@echo "Starting nginx..."
 	@cd $(NGINX_DIR) \
-		&& docker-compose down
+		&& $(COMPOSE) down
 
 .PHONY: clean-dependencies
 clean-dependencies:
