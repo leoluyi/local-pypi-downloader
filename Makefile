@@ -93,6 +93,8 @@ download: $(if $(SKIP_SCAN),mirror-list,scan) check-wheels $(BANDERSNATCH_DIR)/b
 # Dry run by default; run after a make download with json = true. Delete for real with: make prune CONFIRM=1
 .PHONY: prune
 prune: $(BANDERSNATCH_DIR)/bandersnatch.conf
+	@[ -n "$$(ls -A $(NGINX_DIR)/data/pypi/web/json 2>/dev/null)" ] \
+		|| { echo "ERROR: $(NGINX_DIR)/data/pypi/web/json is missing or empty: finish one full make download with json = true first (README section on prune)"; exit 1; }
 	@cd $(BANDERSNATCH_DIR) \
 		&& docker run --rm \
 			-v "$$(pwd)"/bandersnatch.conf:/data/bandersnatch.conf:ro \
