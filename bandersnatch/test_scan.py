@@ -1,9 +1,12 @@
-"""Offline tests for scan.py and report.py. Run: python3 -m unittest test_scan"""
+"""Offline tests for scan.py and report.py. Run: uv run --no-project --with packaging python3 -m unittest test_scan"""
 
 import unittest
 
 from report import render
-from scan import classify, cyclonedx, licenses_of, parse_requirements, report_header
+import os
+import tempfile
+
+from scan import classify, cyclonedx, keep_of, licenses_of, mirrored_versions, parse_requirements, report_header
 
 
 class ParseTest(unittest.TestCase):
@@ -17,6 +20,30 @@ class ParseTest(unittest.TestCase):
     def test_rejects_ranges(self):
         with self.assertRaises(ValueError):
             list(parse_requirements("pkg>=1.0\n"))
+
+
+class MirroredVersionsTest(unittest.TestCase):
+    def project(self, versions, latest):
+        return {"info": {"version": latest}, "releases": {v: ([] if v.endswith("empty") else [{}]) for v in versions}}
+
+    def test_newest_by_version_keeps_prereleases_skips_invalid_and_empty(self):
+        p = self.project(["1.0", "1.10", "1.9", "2.0rc1", "not-a-version", "3.0.empty"], "1.10")
+        self.assertEqual(mirrored_versions(p, 3), ["2.0rc1", "1.10", "1.9"])
+
+    def test_pypi_latest_takes_last_slot(self):
+        p = self.project(["1.0", "2.0a1", "2.0a2", "2.0a3"], "1.0")
+        self.assertEqual(mirrored_versions(p, 2), ["2.0a3", "1.0"])
+        self.assertEqual(sorted(mirrored_versions(p, 0)), ["1.0", "2.0a1", "2.0a2", "2.0a3"])
+
+    def test_keep_from_conf(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "b.conf")
+            with open(path, "w") as f:
+                f.write("[plugins]\nenabled =\n    latest_release\n[latest_release]\nkeep = 5\n")
+            self.assertEqual(keep_of(path), 5)
+            with open(path, "w") as f:
+                f.write("[plugins]\nenabled =\n    project_requirements\n[latest_release]\nkeep = 5\n")
+            self.assertEqual(keep_of(path), 0)
 
 
 class LicenseTest(unittest.TestCase):
@@ -55,7 +82,8 @@ class ClassifyTest(unittest.TestCase):
 class ReportHeaderTest(unittest.TestCase):
     def test_explains_malicious_package(self):
         adv = {"MAL-1": {"summary": "Malicious code in b", "details": "steals tokens"}}
-        text = report_header(["deps.txt"], ["a==1", "b==2"], [("b==2", "MAL-1")], adv)
+        text = report_header(["deps.txt"], ["a==1", "a==2", "b==2"], [("b==2", "MAL-1")], adv)
+        self.assertIn("(3 releases of 2 projects, as mirrored by bandersnatch)", text)
         self.assertIn("## Malicious packages (osv.dev)\n\nTotal: 1", text)
         self.assertIn("### `b==2` - [MAL-1](https://osv.dev/vulnerability/MAL-1)", text)
         self.assertIn("steals tokens", text)

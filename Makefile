@@ -16,10 +16,12 @@ build-dependencies-pipenv: clean-dependencies $(BANDERSNATCH_DIR)/allow_list.in
 		&& pipenv run pip freeze > dependencies.txt \
 		&& bash build_bandersnatch_conf.sh
 
+# scan.py needs `packaging` for PEP 440 ordering; override with e.g. make scan PYTHON=python3
+PYTHON ?= uv run --quiet --no-project --with packaging python3
 .PHONY: scan
 scan: $(BANDERSNATCH_DIR)/dependencies.txt $(BANDERSNATCH_DIR)/dependencies-base.txt
 	@cd $(BANDERSNATCH_DIR) \
-		&& python3 scan.py dependencies.txt dependencies-base.txt
+		&& $(PYTHON) scan.py dependencies.txt dependencies-base.txt
 
 # SBOM + vulnerability report only, no download. The report is written even when a
 # malicious package is found (scan.py exit 1); exits with scan.py's status afterwards.
@@ -28,7 +30,7 @@ TRIVY ?= docker run --rm -v "$(CURDIR)/$(BANDERSNATCH_DIR)":/data:ro -w /data -v
 .PHONY: report
 report: $(BANDERSNATCH_DIR)/dependencies.txt $(BANDERSNATCH_DIR)/dependencies-base.txt
 	@cd $(BANDERSNATCH_DIR); \
-		python3 scan.py dependencies.txt dependencies-base.txt; status=$$?; \
+		$(PYTHON) scan.py dependencies.txt dependencies-base.txt; status=$$?; \
 		[ $$status -le 1 ] || exit $$status; \
 		$(TRIVY) sbom --quiet --scanners vuln,license --format json sbom.cdx.json > trivy.json || exit 2; \
 		python3 report.py trivy.json >> vuln-report.md || exit 2; \

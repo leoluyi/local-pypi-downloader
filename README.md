@@ -30,10 +30,12 @@ make build-dependencies
 make download
 ```
 
-`make download` first runs `make scan`, which checks every package in `dependencies.txt` and `dependencies-base.txt` against [osv.dev](https://osv.dev).
-Unpinned packages are checked at their latest PyPI version.
+`make download` first runs `make scan`, which checks against [osv.dev](https://osv.dev) the same releases bandersnatch downloads for every project in `dependencies.txt` and `dependencies-base.txt`.
+That is the newest `keep` releases from `[latest_release]` in `bandersnatch.conf`, ordered by PEP 440 version like bandersnatch's `latest_release` plugin: pre-releases and yanked releases count, releases without files do not, and PyPI's current version is always included.
+The `==version` pins in the requirements files only select the project; they do not change which releases are scanned or downloaded.
+Releases that contain only files `exclude_platform` drops (for example Windows-only wheels) are still scanned, so the report can list a few releases that are not downloaded.
 A known malicious package (`MAL-*` advisory) or any scan error stops the download; known vulnerabilities are only counted.
-Only the pinned version is scanned: the older releases bandersnatch also mirrors (`latest_release keep`) are not.
+The scan runs with `uv` to get `packaging`; use `make scan PYTHON=python3` if `packaging` is installed in your Python.
 To skip the scan, run `make download SKIP_SCAN=1`.
 
 The scan also writes `bandersnatch/sbom.cdx.json`, a CycloneDX SBOM of the scanned packages and their licenses, which can be kept for audit or uploaded to an SBOM platform.

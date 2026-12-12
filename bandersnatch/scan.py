@@ -6,8 +6,13 @@ Vulnerabilities are only counted. Writes a CycloneDX SBOM (with licenses from Py
 and the markdown report header (scan info + malicious packages);
 `make report` appends Trivy's CVE and license sections (report.py).
 
+Scans the releases bandersnatch mirrors: per project, the newest `[latest_release] keep`
+releases chosen as bandersnatch.conf's latest_release plugin does; pinned versions only pick the project.
+
 Usage: python3 scan.py dependencies.txt dependencies-base.txt
 """
+
+import configparser
 
 import datetime
 import json
@@ -18,11 +23,14 @@ import urllib.request
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 
+from packaging.version import InvalidVersion, Version
+
 OSV_API = "https://api.osv.dev/v1/querybatch"
 VULN_URL = "https://api.osv.dev/v1/vulns/{}"
 PYPI_JSON = "https://pypi.org/pypi/{}/json"
 PYPI_RELEASE_JSON = "https://pypi.org/pypi/{}/{}/json"
-MAX_QUERIES = 1000  # osv.dev querybatch limit
+MAX_QUERIES = 1000  # osv.dev querybatch limit per request
+CONF_PATH = "bandersnatch.conf"
 SBOM_PATH = "sbom.cdx.json"
 REPORT_PATH = "vuln-report.md"
 REQ_RE = re.compile(r"^([A-Za-z0-9._-]+)(?:==([^=]+))?$")
@@ -48,6 +56,57 @@ def parse_requirements(text):
         if not m:
             raise ValueError(f"unsupported requirement {line!r} (use name or name==version)")
         yield re.sub(r"[-_.]+", "-", m[1]).lower(), m[2]
+
+
+def keep_of(conf_path):
+    """latest_release `keep` from bandersnatch.conf; 0 (keep all) when unset, as bandersnatch does."""
+    conf = configparser.ConfigParser()
+    if not conf.read(conf_path):
+        raise FileNotFoundError(conf_path)
+    if "latest_release" not in conf.get("plugins", "enabled", fallback="").split():
+        return 0
+    if conf.get("latest_release", "sort_by", fallback="version") != "version":
+        raise ValueError("latest_release sort_by other than 'version' is not supported")
+    try:
+        return int(conf.get("latest_release", "keep", fallback="0"))
+    except ValueError:
+        return 0
+
+
+def mirrored_versions(project, keep):
+    """Versions bandersnatch's latest_release plugin keeps (bandersnatch 8.3 latest_name.py, sort_by=version).
+
+    Releases without files are dropped first (package.filter_all_releases_files runs before release filters);
+    pre-releases and yanked releases are kept; non-PEP 440 versions are skipped; PyPI's info.version is
+    always kept, taking the last slot when needed.
+    shortcut: exclude_platform is not applied, so a release with only excluded-platform files is still
+    scanned (over-reports); replicate the plugin if such releases show up in reports.
+    """
+    releases = [v for v, files in project["releases"].items() if files]
+    if keep == 0:
+        return releases
+    parsed = []
+    for v in releases:
+        try:
+            parsed.append((Version(v), v))
+        except InvalidVersion:
+            pass
+    names = [v for _, v in sorted(parsed, reverse=True)[:keep]]
+    latest = project["info"]["version"]
+    if latest not in names and latest in releases:
+        names = names + [latest] if len(names) < keep else names[:-1] + [latest]
+    return names
+
+
+def releases_of(name, pinned, keep):
+    """name==version strings bandersnatch mirrors for a project; the pinned version if PyPI removed it."""
+    try:
+        project = http_json(PYPI_JSON.format(name))
+    except urllib.error.HTTPError as e:
+        if e.code == 404 and pinned:  # removed (often malicious) projects: still report the pinned release
+            return [f"{name}=={pinned}"]
+        raise
+    return [f"{name}=={v}" for v in mirrored_versions(project, keep)]
 
 
 def release_info(req):
@@ -119,7 +178,8 @@ def report_header(paths, reqs, malicious, advisories):
         "# Vulnerability Report",
         "",
         f"- Scanned at: {scanned}",
-        f"- Inputs: {', '.join(f'`{p}`' for p in paths)} ({len(reqs)} packages)",
+        f"- Inputs: {', '.join(f'`{p}`' for p in paths)} ({len(reqs)} releases"
+        f" of {len({r.split('==')[0] for r in reqs})} projects, as mirrored by bandersnatch)",
         f"- SBOM: `{SBOM_PATH}`",
         "",
         "## Malicious packages (osv.dev)",
@@ -152,29 +212,36 @@ def print_table(title, rows, file=sys.stdout):
 
 
 def main(paths):
-    reqs = []
+    keep = keep_of(CONF_PATH)
+    projects = {}
     for path in paths:
         with open(path) as f:
-            for name, version in parse_requirements(f.read()):
-                version = version or http_json(PYPI_JSON.format(name))["info"]["version"]
-                reqs.append(f"{name}=={version}")
-    if not 0 < len(reqs) <= MAX_QUERIES:
-        raise ValueError(f"expected 1-{MAX_QUERIES} packages, got {len(reqs)}")
+            projects.update(parse_requirements(f.read()))
+    print(f"Listing releases of {len(projects)} projects from PyPI (latest_release keep={keep})...")
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        reqs = [r for rs in pool.map(lambda p: releases_of(*p, keep), projects.items()) for r in rs]
+    if not reqs:
+        raise ValueError("no releases to scan")
 
-    print(f"Fetching licenses for {len(reqs)} packages from PyPI...")
+    print(f"Fetching licenses for {len(reqs)} releases from PyPI...")
     with ThreadPoolExecutor(max_workers=8) as pool:
         infos = pool.map(release_info, reqs)
         licenses = {r: licenses_of(info) for r, info in zip(reqs, infos)}
     with open(SBOM_PATH, "w") as f:
         json.dump(cyclonedx(reqs, licenses), f, indent=2)
 
-    print(f"Wrote {SBOM_PATH}. Scanning {len(reqs)} packages against osv.dev...")
-    queries = [
-        {"package": {"name": r.split("==")[0], "ecosystem": "PyPI"}, "version": r.split("==")[1]}
-        for r in reqs
-    ]
-    # shortcut: ignores next_page_token, so a release with >1000 advisories is truncated; fine for real packages.
-    vulns, malicious = classify(reqs, http_json(OSV_API, {"queries": queries}))
+    print(f"Wrote {SBOM_PATH}. Scanning {len(reqs)} releases against osv.dev...")
+    vulns, malicious = [], []
+    for i in range(0, len(reqs), MAX_QUERIES):
+        chunk = reqs[i:i + MAX_QUERIES]
+        queries = [
+            {"package": {"name": r.split("==")[0], "ecosystem": "PyPI"}, "version": r.split("==")[1]}
+            for r in chunk
+        ]
+        # shortcut: ignores next_page_token, so a release with >1000 advisories is truncated; fine for real packages.
+        v, m = classify(chunk, http_json(OSV_API, {"queries": queries}))
+        vulns += v
+        malicious += m
 
     advisories = {vid: http_json(VULN_URL.format(vid)) for _, vid in malicious}
     with open(REPORT_PATH, "w") as f:
@@ -182,7 +249,7 @@ def main(paths):
 
     if vulns:
         pkgs = len({req for req, _ in vulns})
-        print(f"Vulnerabilities: {len(vulns)} advisories in {pkgs} packages (details: make report).")
+        print(f"Vulnerabilities: {len(vulns)} advisories in {pkgs} releases (details: make report).")
     if malicious:
         print_table("MALICIOUS PACKAGES FOUND - download aborted:", malicious, file=sys.stderr)
         return 1
