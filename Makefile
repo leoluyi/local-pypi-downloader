@@ -16,8 +16,28 @@ build-dependencies-pipenv: clean-dependencies $(BANDERSNATCH_DIR)/allow_list.in
 		&& pipenv run pip freeze > dependencies.txt \
 		&& bash build_bandersnatch_conf.sh
 
+.PHONY: scan
+scan: $(BANDERSNATCH_DIR)/dependencies.txt $(BANDERSNATCH_DIR)/dependencies-base.txt
+	@cd $(BANDERSNATCH_DIR) \
+		&& python3 scan.py dependencies.txt dependencies-base.txt
+
+# SBOM + vulnerability report only, no download. The report is written even when a
+# malicious package is found (scan.py exit 1); exits with scan.py's status afterwards.
+# Use a local Trivy with: make report TRIVY=trivy
+TRIVY ?= docker run --rm -v "$(CURDIR)/$(BANDERSNATCH_DIR)":/data:ro -w /data -v trivy-cache:/root/.cache/ aquasec/trivy
+.PHONY: report
+report: $(BANDERSNATCH_DIR)/dependencies.txt $(BANDERSNATCH_DIR)/dependencies-base.txt
+	@cd $(BANDERSNATCH_DIR); \
+		python3 scan.py dependencies.txt dependencies-base.txt; status=$$?; \
+		[ $$status -le 1 ] || exit $$status; \
+		$(TRIVY) sbom --quiet --scanners vuln,license --format json sbom.cdx.json > trivy.json || exit 2; \
+		python3 report.py trivy.json >> vuln-report.md || exit 2; \
+		echo "Wrote $(BANDERSNATCH_DIR)/sbom.cdx.json and $(BANDERSNATCH_DIR)/vuln-report.md"; \
+		exit $$status
+
+# Skip the security scan with: make download SKIP_SCAN=1
 .PHONY: download
-download: $(BANDERSNATCH_DIR)/bandersnatch.conf $(BANDERSNATCH_DIR)/dependencies.txt $(BANDERSNATCH_DIR)/dependencies-base.txt
+download: $(if $(SKIP_SCAN),,scan) $(BANDERSNATCH_DIR)/bandersnatch.conf $(BANDERSNATCH_DIR)/dependencies.txt $(BANDERSNATCH_DIR)/dependencies-base.txt
 	@echo "Downloading packages..."
 	@cd $(NGINX_DIR) \
 		&& rm -f ./data/pypi/todo; rm -f ./data/pypi/.lock

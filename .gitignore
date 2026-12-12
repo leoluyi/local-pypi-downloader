@@ -1,3 +1,6 @@
 data/
 pypi/
 dependencies.txt
+sbom.cdx.json
+vuln-report.md
+trivy.json

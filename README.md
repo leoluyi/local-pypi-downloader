@@ -30,6 +30,18 @@ make build-dependencies
 make download
 ```
 
+`make download` first runs `make scan`, which checks every package in `dependencies.txt` and `dependencies-base.txt` against [osv.dev](https://osv.dev).
+Unpinned packages are checked at their latest PyPI version.
+A known malicious package (`MAL-*` advisory) or any scan error stops the download; known vulnerabilities are only counted.
+Only the pinned version is scanned: the older releases bandersnatch also mirrors (`latest_release keep`) are not.
+To skip the scan, run `make download SKIP_SCAN=1`.
+
+The scan also writes `bandersnatch/sbom.cdx.json`, a CycloneDX SBOM of the scanned packages and their licenses, which can be kept for audit or uploaded to an SBOM platform.
+To get only the SBOM and a vulnerability report without downloading, run `make report`.
+It writes `bandersnatch/vuln-report.md`, a Markdown report in three parts: malicious packages from osv.dev with their advisory text, every CVE with its severity, and each package's license with its risk category (forbidden, restricted, reciprocal, notice, unknown).
+CVEs and license categories come from Trivy (in docker; `make report TRIVY=trivy` uses a local Trivy); licenses are read from PyPI metadata into the SBOM.
+The report is written even when a malicious package is found, and `make report` then exits non-zero.
+
 If you want to clean downloaded packages, run the following command:
 
 ```bash
@@ -83,6 +95,12 @@ platforms =
     py3.3
     py3.4
     py3.5
+    py3.6
+    py3.7
+    py3.8
+    py3.9
+    py3.10
+    py3.11
 [latest_release]
 keep = 3
 [allowlist]
