@@ -44,14 +44,26 @@ acryl-datahub[teradata]
 ### 2. 解出完整相依清單
 
 ```bash
-make build-dependencies
+make build-dependencies PYTHON_VERSION=3.12
 ```
 
-這一步會用 `uv pip compile --universal` 解出所有相依套件與版本，寫到 `bandersnatch/dependencies.txt`，並重新產生 `bandersnatch/bandersnatch.conf`。
-`--universal` 會解出一份所有平台都適用的清單（例如只有 Linux 需要的套件會標上 `; sys_platform == 'linux'`），所以在 macOS 或 Linux 上跑結果相同。
-執行時的 Python 版本是解相依的下限，預設是 PATH 上的第一個 `python3`。
-請用 `UV_PYTHON` 指定不高於使用者實際環境的版本，例如 `UV_PYTHON=3.12 make build-dependencies`。
-版本太新時，uv 可能為了找到有該版本 wheel 的套件，悄悄退回很舊的版本（例如在 Python 3.15 下 `acryl-datahub` 被解成 0.8.24.1），所以解完請看一下主要套件的版本是否合理。
+這一步會用 `uv pip compile --universal --python-version` 解出所有相依套件與版本，寫到 `bandersnatch/dependencies.txt`，並重新產生 `bandersnatch/bandersnatch.conf`。
+
+**`PYTHON_VERSION` 必填，沒有預設值。**
+填鏡像站使用者會用到的「最低」Python 版本，這個值請向需求方確認，不要自己猜。
+例如使用者環境有 Python 3.11 和 3.12，就填 `3.11`；解出來的清單適用 3.11 以及更新的版本。
+沒填時指令會直接報錯並停止，原本的 `dependencies.txt` 不會被刪掉。
+
+這個版本跟執行指令的機器裝了哪一版 Python 無關，機器上也不用裝這個版本；只有遇到必須從原始碼建置的套件時，uv 才會用機器上現有的 Python 來建置。
+加上 `--universal` 之後，解出來的清單適用所有作業系統（例如只有 Linux 需要的套件會標上 `; sys_platform == 'linux'`）。
+所以同一份 `allow_list.in` 加上同一個 `PYTHON_VERSION`，不論在 macOS 或 Linux、在誰的機器上解，結果都一樣。
+
+填錯的後果是 resolver 不會報錯，而是悄悄選到很舊的套件版本：
+
+- 填得比實際更舊：新版套件常常已經不支援舊 Python，resolver 只好退回還支援的舊版。
+- 填得比實際更新：太新的 Python 可能還沒有現成的 wheel，resolver 可能退回舊版，或改成從原始碼建置。
+
+所以解完請打開 `bandersnatch/dependencies.txt`，確認 `allow_list.in` 裡列的主要套件，版本跟 PyPI 上的最新版差距合理。
 解不出來（版本衝突）時，調整 `allow_list.in` 的版本限制後重跑。
 
 ### 3. 先看掃描報告（建議）

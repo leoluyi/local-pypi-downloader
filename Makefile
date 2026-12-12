@@ -3,11 +3,18 @@ NGINX_DIR := ./nginx
 # Pinned to the bandersnatch version scan.py's release selection is ported from; see docs/maintaining.md before changing it
 export BANDERSNATCH_IMAGE := pypa/bandersnatch:8.3.0
 
+# PYTHON_VERSION is required: the lowest Python this allowlist targets, e.g. make build-dependencies PYTHON_VERSION=3.12.
+# Checked at parse time so clean-dependencies does not delete dependencies.txt first.
+ifneq ($(filter build-dependencies,$(MAKECMDGOALS)),)
+ifndef PYTHON_VERSION
+$(error PYTHON_VERSION is required: the lowest Python version the mirror's users run, e.g. make build-dependencies PYTHON_VERSION=3.12)
+endif
+endif
 .PHONY: build-dependencies
 build-dependencies: clean-dependencies $(BANDERSNATCH_DIR)/allow_list.in
-	@echo "(uv) Building dependencies.txt..."
+	@echo "(uv) Building dependencies.txt for Python >= $(PYTHON_VERSION)..."
 	@cd $(BANDERSNATCH_DIR) \
-		&& uv pip compile --universal --no-annotate --output-file=dependencies.txt allow_list.in \
+		&& uv pip compile --universal --python-version $(PYTHON_VERSION) --no-annotate --output-file=dependencies.txt allow_list.in \
 		&& bash build_bandersnatch_conf.sh
 
 # scan.py needs `packaging` for PEP 440 ordering; override with e.g. make scan PYTHON=python3

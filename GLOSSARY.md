@@ -11,3 +11,6 @@ That is each package's locked version plus its newest releases, as listed in `ba
 
 **Locked version（鎖定版本）**: The `==` version `uv pip compile` chose for a package in `bandersnatch/dependencies.txt`.
 It is always mirrored, so installing the resolved set from the mirror works.
+
+**PYTHON_VERSION（目標 Python 最低版本）**: The lowest Python version the mirror's users run, given to `make build-dependencies`.
+The resolved `dependencies.txt` works on that version and every newer one; it is required because a wrong value silently resolves to old package versions.

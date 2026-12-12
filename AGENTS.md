@@ -9,10 +9,9 @@ Work from the repo root; every step below names its command and its done conditi
 
 1. **Preflight.** Install what README section 0 lists, then run `docker run --rm hello-world`, `docker-compose version`, `uv --version`.
    Done when all three succeed (`docker-compose` is the standalone binary `make nginx-start` calls, not the `docker compose` plugin).
-2. **Resolve.** `make build-dependencies`.
-   Done when it exits 0 and `bandersnatch/dependencies.txt` is rewritten.
-   It resolves with `uv pip compile --universal`, so the result covers every platform; the resolving Python (first `python3` on PATH, or `UV_PYTHON=3.x make build-dependencies`) is the lowest version it resolves for, so pick one no newer than the mirror's users run (ask the operator when unsure).
-   Done also requires the allowlisted packages to resolve to recent versions: compare each one in `dependencies.txt` with its latest on PyPI, and report any that fell back years behind, because too new a Python makes the resolver silently pick ancient releases.
+2. **Resolve.** `make build-dependencies PYTHON_VERSION=<lowest Python the mirror's users run>`; get that version from the operator, it is required and has no default.
+   It resolves with `uv pip compile --universal --python-version`, so the result is the same on any machine and covers every platform.
+   Done when it exits 0, `bandersnatch/dependencies.txt` is rewritten, and every allowlisted package resolved to a recent version: compare each one with its latest on PyPI and report any that fell years behind, because a wrong `PYTHON_VERSION` makes the resolver silently pick ancient releases.
    On a version conflict, report the conflicting packages to the operator; loosen a constraint only one the requester confirms.
 3. **Scan.** `make report`, then branch on its result (make turns every recipe failure into exit 2, so read the output):
    - exit 0: go to step 4.
