@@ -15,6 +15,7 @@
 
 - `make`、`git`
 - Docker（下載、報告、清理都在 container 裡跑），並確認 `docker run hello-world` 可以執行
+- `docker-compose` 獨立指令（啟動本機鏡像站用），確認 `docker-compose version` 可以執行；只有 `docker compose` plugin 不夠
 - [uv](https://docs.astral.sh/uv/)：執行安全掃描（`curl -LsSf https://astral.sh/uv/install.sh | sh`）
 - pip-tools：解相依（`pipx install pip-tools`，或 macOS 用 `brew install pip-tools`）
 

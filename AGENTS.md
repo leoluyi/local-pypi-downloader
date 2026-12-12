@@ -7,8 +7,8 @@ Work from the repo root; every step below names its command and its done conditi
 
 ## Steps
 
-1. **Preflight.** Install what README section 0 lists, then run `docker run --rm hello-world`, `uv --version`, `pip-compile --version`.
-   Done when all three succeed.
+1. **Preflight.** Install what README section 0 lists, then run `docker run --rm hello-world`, `docker-compose version`, `uv --version`, `pip-compile --version`.
+   Done when all four succeed (`docker-compose` is the standalone binary `make nginx-start` calls, not the `docker compose` plugin).
 2. **Resolve.** `make build-dependencies`.
    Done when it exits 0 and `bandersnatch/dependencies.txt` is rewritten.
    pip-compile resolves for the machine it runs on, so run it on the platform and Python version the mirror's users run; when unsure which those are, ask the operator before resolving.
