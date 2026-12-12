@@ -1,16 +1,68 @@
-# Agent notes
+# Agent runbook: build the offline PyPI mirror
 
-## scan.py mirrors bandersnatch's release selection
+You operate this repo for a vendor engineer (the **operator**) on behalf of the **requester**, who owns `bandersnatch/allow_list.in` and decides every risk question.
+The job: turn the requester's allowlist into a scanned mirror in `nginx/data/pypi/` plus the delivery files.
+The security scan is the **gate**: nothing is downloaded until it passes, and only the requester can waive it.
+Work from the repo root; every step below names its command and its done condition.
 
-`bandersnatch/scan.py` reimplements bandersnatch's `exclude_platform` and `latest_release` plugins to write `mirror-requirements.txt` (pinned version plus newest `keep` per project), which bandersnatch mirrors through `project_requirements_pinned`; the scan covers exactly those releases.
-The port follows bandersnatch 8.3.0 source; `download.sh` runs the unpinned `pypa/bandersnatch` image, so a new image release can silently change what gets downloaded.
+## Steps
 
-Run the parity check whenever the bandersnatch version changes, `[plugins]` / `[blocklist]` / `[latest_release]` in `bandersnatch.conf` change, or `scan.py`'s selection code changes:
+1. **Preflight.** Install what README section 0 lists, then run `docker run --rm hello-world`, `uv --version`, `pip-compile --version`.
+   Done when all three succeed.
+2. **Resolve.** `make build-dependencies`.
+   Done when it exits 0 and `bandersnatch/dependencies.txt` is rewritten.
+   pip-compile resolves for the machine it runs on, so run it on the platform and Python version the mirror's users run; when unsure which those are, ask the operator before resolving.
+   On a version conflict, report the conflicting packages to the operator; loosen a constraint only one the requester confirms.
+3. **Scan.** `make report`, then branch on its result (make turns every recipe failure into exit 2, so read the output):
+   - exit 0: go to step 4.
+   - non-zero and stderr contains `MALICIOUS PACKAGES FOUND`: a malicious package (`MAL-*`). Stop and escalate with `bandersnatch/vuln-report.md`.
+   - any other non-zero: scan error. Rerun once; if it fails again, escalate with the error output.
+   Also collect every `warning: ... has no mirrorable files` line for the delivery notes.
+4. **Triage.** List the findings that need action:
+   ```sh
+   jq -r '.Results[]?.Vulnerabilities[]? | select(.Severity=="CRITICAL" or .Severity=="HIGH") | [.Severity,.PkgName,.InstalledVersion,(.FixedVersion // "-"),.VulnerabilityID] | @tsv' bandersnatch/trivy.json | sort -u
+   jq -r '.Results[]?.Licenses[]? | select(.Category=="forbidden" or .Category=="restricted") | [.Category,.PkgName,.Name] | @tsv' bandersnatch/trivy.json | sort -u
+   ```
+   Apply the triage table to every row, then rerun steps 2 and 3.
+   Done when every row is either fixed or recorded for the requester; after three rounds, record what is left and move on.
+5. **Download.** `make download > download.log 2>&1`, in the background: a large allowlist means tens of GB and hours.
+   It reruns the scan first and resumes where it stopped, so a failed or interrupted run is simply rerun.
+   Done when it exits 0.
+6. **Verify and deliver.** Run README section 5's `pip download` check against the local mirror, then write `bandersnatch/delivery-notes.md` (template below).
+   Done when the check downloads a file and the notes are written; hand the operator the deliverables README section 5 lists, plus the notes.
 
-```sh
-docker run --rm pypa/bandersnatch bandersnatch --version   # version to pin below
-cd bandersnatch && uv run --no-project --with bandersnatch==<that version> python3 check_parity.py dependencies.txt dependencies-base.txt
+## Triage table
+
+| Finding | Action |
+|---|---|
+| CRITICAL or HIGH with a fixed version | Add `pkg>=<fixed>` to `allow_list.in` (for a transitive package too: it becomes a constraint) |
+| CRITICAL or HIGH without a fixed version, or the fix will not resolve | Record for the requester; keep the package |
+| License `forbidden` or `restricted` | Record for the requester; keep the package |
+| MEDIUM, LOW, other licenses | Leave as is; the report already lists them |
+
+Every `allow_list.in` change is a version floor; each package the requester listed stays in the file.
+
+## Guardrails
+
+- The scan runs on every download: use plain `make download`, never `SKIP_SCAN=1` or `downdoad-single.sh`, unless the requester waives the gate in writing.
+- Change only `bandersnatch/allow_list.in`; the scan, its config and the Makefile stay as delivered, even when a step fails.
+- Deleting mirror files (`make prune CONFIRM=1`, `make clean-packages`) is the operator's call; propose it, never run it.
+
+## Escalate
+
+Stop and hand the operator a short summary when: the scan finds a malicious package, the scan errors twice, resolution conflicts, the resolving machine does not match the target platform, or a guardrail would have to bend to continue.
+
+## Delivery notes template
+
+```markdown
+# Delivery notes
+- Date, resolving machine (OS, arch, Python version):
+- Scan: releases scanned / malicious found (from the vuln-report.md header):
+- allow_list.in changes (diff) and the finding behind each:
+- Open items for the requester (unfixed CRITICAL/HIGH, forbidden/restricted licenses, "no mirrorable files" warnings):
+- pip download check: command and result:
 ```
 
-It must print `all match`.
-On a mismatch, read that version's `bandersnatch_filter_plugins/latest_name.py`, `filename_name.py`, `allowlist_name.py` and the filter order in `package.py` / `mirror.py`, then update `scan.py`, its tests, and the version named in its docstrings.
+## Maintainers
+
+Changing `scan.py`'s release selection, `bandersnatch.conf` plugins, or the bandersnatch version: read [docs/maintaining.md](docs/maintaining.md) first.

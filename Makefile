@@ -67,14 +67,14 @@ prune: $(BANDERSNATCH_DIR)/bandersnatch.conf
 nginx-start:
 	@echo "Starting nginx..."
 	@cd $(NGINX_DIR) \
-		&& chmod o+rX -R ./data/ \
+		&& chmod -R o+rX ./data/ \
 		&& docker-compose up -d
 
 .PHONY: nginx-restart
 nginx-restart:
 	@echo "Starting nginx..."
 	@cd $(NGINX_DIR) \
-		&& chmod o+rX -R ./data/ \
+		&& chmod -R o+rX ./data/ \
 		&& docker-compose down; docker-compose up -d
 
 .PHONY: nginx-stop
