@@ -1,6 +1,7 @@
 data/
 pypi/
 dependencies.txt
+mirror-requirements.txt
 sbom.cdx.json
 vuln-report.md
 trivy.json

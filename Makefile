@@ -37,14 +37,31 @@ report: $(BANDERSNATCH_DIR)/dependencies.txt $(BANDERSNATCH_DIR)/dependencies-ba
 		echo "Wrote $(BANDERSNATCH_DIR)/sbom.cdx.json and $(BANDERSNATCH_DIR)/vuln-report.md"; \
 		exit $$status
 
+# mirror-requirements.txt only, no scan: what make download SKIP_SCAN=1 mirrors
+.PHONY: mirror-list
+mirror-list: $(BANDERSNATCH_DIR)/dependencies.txt $(BANDERSNATCH_DIR)/dependencies-base.txt
+	@cd $(BANDERSNATCH_DIR) \
+		&& $(PYTHON) scan.py --list-only dependencies.txt dependencies-base.txt
+
 # Skip the security scan with: make download SKIP_SCAN=1
 .PHONY: download
-download: $(if $(SKIP_SCAN),,scan) $(BANDERSNATCH_DIR)/bandersnatch.conf $(BANDERSNATCH_DIR)/dependencies.txt $(BANDERSNATCH_DIR)/dependencies-base.txt
+download: $(if $(SKIP_SCAN),mirror-list,scan) $(BANDERSNATCH_DIR)/bandersnatch.conf $(BANDERSNATCH_DIR)/dependencies.txt $(BANDERSNATCH_DIR)/dependencies-base.txt
 	@echo "Downloading packages..."
 	@cd $(NGINX_DIR) \
 		&& rm -f ./data/pypi/todo; rm -f ./data/pypi/.lock
 	@cd $(BANDERSNATCH_DIR) \
 		&& ./download.sh
+
+# Delete mirror files the current bandersnatch.conf no longer selects (bandersnatch verify --delete).
+# Dry run by default; run after a make download with json = true. Delete for real with: make prune CONFIRM=1
+.PHONY: prune
+prune: $(BANDERSNATCH_DIR)/bandersnatch.conf
+	@cd $(BANDERSNATCH_DIR) \
+		&& docker run --rm \
+			-v "$$(pwd)"/bandersnatch.conf:/data/bandersnatch.conf:ro \
+			-v "$$(pwd)"/mirror-requirements.txt:/data/mirror-requirements.txt:ro \
+			-v "$$(dirname "$$(pwd)")"/nginx/data/pypi:/data/pypi/ \
+			pypa/bandersnatch bandersnatch -c /data/bandersnatch.conf verify --delete $(if $(CONFIRM),,--dry-run)
 
 .PHONY: nginx-start
 nginx-start:

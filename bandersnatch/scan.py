@@ -6,14 +6,16 @@ Vulnerabilities are only counted. Writes a CycloneDX SBOM (with licenses from Py
 and the markdown report header (scan info + malicious packages);
 `make report` appends Trivy's CVE and license sections (report.py).
 
-Scans the releases bandersnatch mirrors: per project, the newest `[latest_release] keep`
-releases chosen as bandersnatch.conf's exclude_platform and latest_release plugins do; pinned versions only pick the project.
+Decides what bandersnatch mirrors: per project, the pinned version plus the newest `[latest_release] keep`
+releases (chosen as the exclude_platform and latest_release plugins would), written as ==pins to
+mirror-requirements.txt, which bandersnatch.conf mirrors through project_requirements_pinned.
+Exactly those releases are scanned.
 
-Usage: python3 scan.py dependencies.txt dependencies-base.txt
+Usage: python3 scan.py [--list-only] dependencies.txt dependencies-base.txt
+  --list-only  write mirror-requirements.txt and exit, without scanning (make download SKIP_SCAN=1)
 """
 
 import configparser
-
 import datetime
 import json
 import re
@@ -23,6 +25,7 @@ import urllib.request
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 
+from packaging.specifiers import SpecifierSet
 from packaging.tags import INTERPRETER_SHORT_NAMES
 from packaging.version import InvalidVersion, Version
 
@@ -32,6 +35,7 @@ PYPI_JSON = "https://pypi.org/pypi/{}/json"
 PYPI_RELEASE_JSON = "https://pypi.org/pypi/{}/{}/json"
 MAX_QUERIES = 1000  # osv.dev querybatch limit per request
 CONF_PATH = "bandersnatch.conf"
+MIRROR_REQS_PATH = "mirror-requirements.txt"
 SBOM_PATH = "sbom.cdx.json"
 REPORT_PATH = "vuln-report.md"
 REQ_RE = re.compile(r"^([A-Za-z0-9._-]+)(?:==([^=]+))?$")
@@ -131,6 +135,33 @@ def mirrored_versions(project, keep, exclude=((), ())):
     return names
 
 
+def pinned_releases(releases, pins):
+    """Releases bandersnatch's project_requirements_pinned keeps for these ==pins
+    (bandersnatch 8.3 allowlist_name.py _check_match: any specifier matches, pre-releases allowed)."""
+    specs = [SpecifierSet(f"=={p}") for p in pins]
+    kept = []
+    for v in releases:
+        try:
+            version = Version(v)
+        except InvalidVersion:
+            continue
+        if any(s.contains(version, prereleases=True) for s in specs):
+            kept.append(v)
+    return kept
+
+
+def selected_versions(project, pinned, keep, exclude):
+    """Versions mirrored for a project: the pinned one plus the newest `keep`, among releases that
+    still have files after exclude_platform (file filters run before release filters in mirror.py)."""
+    available = mirrored_versions(project, 0, exclude)
+    wanted = mirrored_versions(project, keep, exclude) + ([pinned] if pinned else [])
+    versions = pinned_releases(available, wanted)
+    if pinned and not pinned_releases(available, [pinned]):
+        print(f"warning: {project['info']['name']}=={pinned} has no mirrorable files; installing it from the mirror will fail",
+              file=sys.stderr)
+    return versions
+
+
 def releases_of(name, pinned, keep, exclude):
     """name==version strings bandersnatch mirrors for a project; the pinned version if PyPI removed it."""
     try:
@@ -139,7 +170,7 @@ def releases_of(name, pinned, keep, exclude):
         if e.code == 404 and pinned:  # removed (often malicious) projects: still report the pinned release
             return [f"{name}=={pinned}"]
         raise
-    return [f"{name}=={v}" for v in mirrored_versions(project, keep, exclude)]
+    return [f"{name}=={v}" for v in selected_versions(project, pinned, keep, exclude)]
 
 
 def release_info(req):
@@ -244,17 +275,22 @@ def print_table(title, rows, file=sys.stdout):
         print(f"  {req:<{width}}  {vid:<20}  https://osv.dev/vulnerability/{vid}", file=file)
 
 
-def main(paths):
+def main(paths, list_only=False):
     keep, exclude = rules_of(CONF_PATH)
     projects = {}
     for path in paths:
         with open(path) as f:
             projects.update(parse_requirements(f.read()))
-    print(f"Listing releases of {len(projects)} projects from PyPI (latest_release keep={keep})...")
+    print(f"Listing releases of {len(projects)} projects from PyPI (pinned + latest_release keep={keep})...")
     with ThreadPoolExecutor(max_workers=8) as pool:
         reqs = [r for rs in pool.map(lambda p: releases_of(*p, keep, exclude), projects.items()) for r in rs]
     if not reqs:
         raise ValueError("no releases to scan")
+    with open(MIRROR_REQS_PATH, "w") as f:
+        f.write("".join(f"{r}\n" for r in sorted(set(reqs))))
+    print(f"Wrote {MIRROR_REQS_PATH} ({len(reqs)} releases of {len(projects)} projects).")
+    if list_only:
+        return 0
 
     print(f"Fetching licenses for {len(reqs)} releases from PyPI...")
     with ThreadPoolExecutor(max_workers=8) as pool:
@@ -294,7 +330,8 @@ if __name__ == "__main__":
     if len(sys.argv) < 2:
         sys.exit(__doc__)
     try:
-        sys.exit(main(sys.argv[1:]))
+        args = sys.argv[1:]
+        sys.exit(main([a for a in args if a != "--list-only"], list_only="--list-only" in args))
     except Exception as e:  # fail closed on any scan error
         print(f"scan: {e}", file=sys.stderr)
         sys.exit(2)

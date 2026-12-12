@@ -30,20 +30,25 @@ make build-dependencies
 make download
 ```
 
-`make download` first runs `make scan`, which checks against [osv.dev](https://osv.dev) the same releases bandersnatch downloads for every project in `dependencies.txt` and `dependencies-base.txt`.
-That is the newest `keep` releases from `[latest_release]` in `bandersnatch.conf`, ordered by PEP 440 version like bandersnatch's `latest_release` plugin: pre-releases and yanked releases count, and PyPI's current version is always included.
-As in bandersnatch, `exclude_platform` (`[blocklist] platforms`) is applied first, so a release left with no files (for example only Windows wheels) is skipped and the next older release takes its place.
+`make download` first runs `make scan`, which decides what bandersnatch mirrors and checks exactly those releases against [osv.dev](https://osv.dev).
+For every project in `dependencies.txt` and `dependencies-base.txt` it selects the `==version` pinned there plus the newest `keep` releases from `[latest_release]` in `bandersnatch.conf` (currently 1), and writes them as `==` pins to `bandersnatch/mirror-requirements.txt`.
+bandersnatch mirrors only that file, through the `project_requirements_pinned` plugin, so every locked version is installable from the mirror and the scan covers exactly what is downloaded.
+The newest releases are picked like bandersnatch's `latest_release` plugin: PEP 440 order, pre-releases and yanked releases count, and PyPI's current version is always included.
+As in bandersnatch, `exclude_platform` (`[blocklist] platforms`) is applied first: Windows and macOS files are never downloaded, and a release left with no files is skipped (a pinned one is reported as a warning, since installing it from the mirror will fail).
 scan.py supports the `windows`, `macos`, `freebsd` and `pyX.Y` platform tags; any other tag stops the scan.
-The `==version` pins in the requirements files only select the project; they do not change which releases are scanned or downloaded.
 A known malicious package (`MAL-*` advisory) or any scan error stops the download; known vulnerabilities are only counted.
 The scan runs with `uv` to get `packaging`; use `make scan PYTHON=python3` if `packaging` is installed in your Python.
-To skip the scan, run `make download SKIP_SCAN=1`.
+To skip the scan, run `make download SKIP_SCAN=1`; it still writes `mirror-requirements.txt` (`make mirror-list`).
 
 The scan also writes `bandersnatch/sbom.cdx.json`, a CycloneDX SBOM of the scanned packages and their licenses, which can be kept for audit or uploaded to an SBOM platform.
 To get only the SBOM and a vulnerability report without downloading, run `make report`.
 It writes `bandersnatch/vuln-report.md`, a Markdown report in three parts: malicious packages from osv.dev with their advisory text, every CVE with its severity, and each package's license with its risk category (forbidden, restricted, reciprocal, notice, unknown).
 CVEs and license categories come from Trivy (in docker; `make report TRIVY=trivy` uses a local Trivy); licenses are read from PyPI metadata into the SBOM.
 The report is written even when a malicious package is found, and `make report` then exits non-zero.
+
+Each sync rewrites the package index from `mirror-requirements.txt`, so releases no longer selected stop being installable, but their files stay on disk.
+To delete them, run `make prune` after a `make download`: it lists the files `bandersnatch verify --delete` would remove, and `make prune CONFIRM=1` deletes them.
+It needs the JSON metadata that `json = true` in `bandersnatch.conf` saves during sync, so the first sync after switching it on must finish before pruning.
 
 If you want to clean downloaded packages, run the following command:
 

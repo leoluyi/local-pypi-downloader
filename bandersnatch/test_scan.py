@@ -6,7 +6,7 @@ from report import render
 import os
 import tempfile
 
-from scan import rules_of, classify, cyclonedx, exclude_platform_rules, licenses_of, mirrored_versions, parse_requirements, report_header
+from scan import rules_of, classify, cyclonedx, exclude_platform_rules, licenses_of, mirrored_versions, pinned_releases, selected_versions, parse_requirements, report_header
 
 
 class ParseTest(unittest.TestCase):
@@ -46,6 +46,20 @@ class MirroredVersionsTest(unittest.TestCase):
         }}
         self.assertEqual(mirrored_versions(p, 2, exclude), ["4.0", "1.0"])
         self.assertEqual(mirrored_versions(p, 2), ["4.0", "3.0"])
+
+    def test_pinned_version_plus_latest(self):
+        p = self.project(["0.9", "1.0", "1.1", "2.0", "2.1"], "2.1")
+        self.assertEqual(sorted(selected_versions(p, "1.0", 1, ((), ()))), ["1.0", "2.1"])
+        self.assertEqual(sorted(selected_versions(p, "2.1", 2, ((), ()))), ["2.0", "2.1"])
+        self.assertEqual(selected_versions(p, None, 1, ((), ())), ["2.1"])
+
+    def test_pin_without_files_is_not_mirrored(self):
+        p = {"info": {"name": "x", "version": "2.0"}, "releases": {"1.0": [{}], "1.1": [], "2.0": [{}]}}
+        self.assertEqual(selected_versions(p, "1.1", 1, ((), ())), ["2.0"])
+
+    def test_pinned_releases_matches_like_bandersnatch(self):
+        self.assertEqual(pinned_releases(["1.0", "1.0.0", "1.0+local", "2.0rc1", "bad"], ["1.0", "2.0rc1"]),
+                         ["1.0", "1.0.0", "1.0+local", "2.0rc1"])
 
     def test_python_version_patterns_match_bandersnatch(self):
         patterns, _ = exclude_platform_rules(["py3.6"])

@@ -3,10 +3,11 @@
 set -e
 
 >bandersnatch.conf cat<<EOF
-$(sed -n -e '/\[plugins\]/,$!p' bandersnatch.conf.example | sed -E 's#^(directory = ).+#\1\/data\/pypi#g')
+$(sed -n -e '/\[plugins\]/,$!p' bandersnatch.conf.example | sed -E -e 's#^(directory = ).+#\1\/data\/pypi#g' -e 's#^json = false#; bandersnatch verify --delete (make prune) needs the saved JSON metadata\njson = true#')
 [plugins]
 enabled =
     project_requirements
+    project_requirements_pinned
     exclude_platform
     latest_release
 [blocklist]
@@ -24,10 +25,12 @@ platforms =
     py3.4
     py3.5
     py3.6
+; Every project in mirror-requirements.txt is pinned, so latest_release never runs:
+; scan.py reads keep and writes the newest releases as ==pins next to the locked version.
 [latest_release]
-keep = 5
+keep = 1
 [allowlist]
 requirements_path = /data
 requirements =
-    dependencies*.txt
+    mirror-requirements.txt
 EOF
